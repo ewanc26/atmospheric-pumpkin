@@ -102,8 +102,9 @@ where
         tokio::select! {
             message = socket.next() => match message {
                 Some(Ok(Message::Text(text))) => {
-                    if let Ok(kind) = event::classify(text.as_str()) {
-                        let closed = pulse.counter.record(kind, now_micros());
+                    if let Ok(classified) = event::classify(text.as_str()) {
+                        let closed =
+                            pulse.counter.record(classified.kind, classified.did, now_micros());
                         if !pulse.publish(closed, bands) {
                             return false;
                         }
