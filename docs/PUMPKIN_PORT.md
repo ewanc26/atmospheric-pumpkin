@@ -257,6 +257,7 @@ API names are from the `pumpkin:plugin@0.1.0` interface in the pinned crate. Pre
 | Colibri: outbound player chat (M26, M31, M32) | `player-chat-event` | Operator | Partial. As for chat records | 3 |
 | Colibri: join, leave, death, advancement notices (M28, M29) | `player-join-event`, `player-leave-event`, death and advancement events; `ColibriNotice` | All (server account) | Rework. Filtering by translation key and the hidden-line fallback do not carry over; check what `get-text` returns for translated lines | 1 (join/leave) |
 | Labeler triggers (M61, M62) | Join, leave, scheduler; op manager; statistics getters | All | Good. The plugin must capture op level and statistics | 3 |
+| Relay Wind ambient weather (#184) | `send-game-event`, `play-sound`, `spawn-particles` | All | Good. The worker gates the relay; the plugin maps calm/breeze/gale to client weather, sound and particles per player. An in-world look is still pending | 3 |
 | Counting Stones polls (#193) | Commands | Open/close: Operator. Vote: All | Partial. Votes resolve per player; private receipts arrive keyed by DID, so routing them needs a plugin-side UUID/DID mapping | Later |
 | Handle verification (#185) | Command | Operator | Good (subject must be the worker account) | 3 |
 | Player-data capture, restore and auto-sync (M63, M68) | Inventory, ender chest, statistics, advancement APIs | Operator | **Not in MVP.** NBT encoding must be rebuilt in the plugin and checked for atpcraft interoperability | Later |

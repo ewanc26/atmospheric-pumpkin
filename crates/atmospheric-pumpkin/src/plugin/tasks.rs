@@ -19,6 +19,7 @@ use crate::bridge::{event_kind, field, field_bool, field_str};
 
 use super::companion;
 use super::runtime::{self, Work};
+use super::weather;
 use super::work::{LabelerPlayer, Request, SweepPlayer};
 
 /// The M42 sweep uses the same reason as a denied first login. It never
@@ -218,6 +219,8 @@ fn apply_event(event: &Value, server: &Server) {
         Some("JoinGateKicks") => apply_gate_kicks(event, server),
         Some("PlayerProfile") => apply_player_profile(event, server),
         Some("Notifications") => apply_notifications(event),
+        // Relay Wind (#184): only the worker's opt-in relay emits this band.
+        Some("RelayWind") => weather::apply(event, server),
         // Never log a Failed message: it may carry a capability URL. The
         // requester, if any, saw it through `apply_active` already.
         Some("Failed") => log(LogLevel::Warn, "the atmospheric worker reported an error"),

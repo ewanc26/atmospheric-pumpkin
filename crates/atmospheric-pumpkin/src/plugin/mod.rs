@@ -8,4 +8,5 @@ pub mod metadata;
 pub mod runtime;
 pub mod state;
 pub mod tasks;
+pub mod weather;
 pub mod work;
