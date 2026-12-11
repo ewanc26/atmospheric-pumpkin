@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use pumpkin_plugin_api::Server;
 use pumpkin_plugin_api::command::CommandSender;
+use pumpkin_plugin_api::logging::{LogLevel, log};
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::{Player, uuid};
 
@@ -34,6 +35,9 @@ const GATE_CACHE_TTL: Duration = Duration::from_secs(120);
 pub struct Work {
     pub request: Request,
     pub target: Option<String>,
+    /// The command was typed at the server console. Its result is logged
+    /// only when `dev_console` is on.
+    pub console: bool,
 }
 
 impl Work {
@@ -41,8 +45,39 @@ impl Work {
         Self {
             request,
             target: None,
+            console: false,
         }
     }
+}
+
+/// Deliver a deferred result. A player target gets it in chat, unchanged, so
+/// the player can use a link. A console command gets it in the log in dev
+/// mode, with every URL withheld. Automatic work with neither is silent.
+pub fn reply(server: &Server, target: Option<&str>, console: bool, text: impl AsRef<str>) {
+    match target {
+        Some(target) => tell_player(server, target, text),
+        None if console => log(
+            LogLevel::Info,
+            &format!("[atmospheric] {}", redact_urls(text.as_ref())),
+        ),
+        None => {}
+    }
+}
+
+/// Replace whitespace-delimited URLs before text can reach a log, kick or
+/// action bar. Every one-time capability arrives as a URL, so this is
+/// intentionally broad.
+pub fn redact_urls(text: &str) -> String {
+    text.split_whitespace()
+        .map(|word| {
+            if word.starts_with("http://") || word.starts_with("https://") {
+                "[link withheld]"
+            } else {
+                word
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[derive(Debug)]
@@ -71,6 +106,7 @@ pub fn runtime() -> &'static Runtime {
 pub struct Runtime {
     bridge: Option<Bridge>,
     chat_mirror: ChatMirror,
+    dev_console: bool,
     operator_uuid: Option<String>,
     gate_required: bool,
     gate_enabled: Mutex<bool>,
@@ -97,6 +133,7 @@ impl Runtime {
             Config::Broken { gate_armed, .. } => Self {
                 bridge: None,
                 chat_mirror: ChatMirror::Off,
+                dev_console: false,
                 operator_uuid: None,
                 gate_required: *gate_armed,
                 // A broken file must refuse players immediately, before any
@@ -124,6 +161,7 @@ impl Runtime {
         Self {
             bridge: Bridge::new(loaded).ok(),
             chat_mirror: loaded.settings.chat_mirror,
+            dev_console: loaded.settings.dev_console,
             operator_uuid: loaded.settings.operator_uuid.clone(),
             gate_required: loaded.settings.join_gate,
             // Fail closed until `/state` confirms the worker's gate is off.
@@ -194,6 +232,11 @@ impl Runtime {
 
     /// A command sent by a player is checked against that player's UUID; the
     /// console has no player identity and keeps its existing operator access.
+    /// Whether console-issued command results are logged (development only).
+    pub fn dev_console(&self) -> bool {
+        self.dev_console
+    }
+
     pub fn may_write_as_operator(&self, sender: &CommandSender, server: &Server) -> bool {
         if !sender.has_permission(server, metadata::NODE_POST) {
             return false;

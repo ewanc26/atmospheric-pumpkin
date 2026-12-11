@@ -314,12 +314,16 @@ see "Manual check" below.
 
 `crates/atmospheric/src/relay/` connects the intensity core to a live relay. It is off by default: with `relay_wind_enabled` false, `relay::client::plan` returns no endpoint and the worker never opens a socket. When it is on, the worker spawns one task on its own runtime that opens a receive-only WebSocket to `relay_wind_url` (default `wss://jetstream2.us-east.bsky.network/subscribe`) and sends no application message. The scope is split so that everything except the socket is pure and unit-tested without a network:
 
-- `window.rs` counts post-create events and all other events into fixed 60-second windows, from a caller-supplied microsecond clock. A silent minute closes as an empty window, and catch-up after a long gap is capped at 10 empty windows.
-- `event.rs` reads only the event `kind`, the commit `operation` and the `collection` from one Jetstream message. A `create` of `app.bsky.feed.post` is a post; everything else, including unknown kinds, is `Other`. Malformed JSON is rejected, and the record body is skipped by serde.
+- `window.rs` counts post-create events and all other events into fixed 60-second windows, from a caller-supplied microsecond clock. A silent minute closes as an empty window, and catch-up after a long gap is capped at 10 empty windows. Each sender fingerprint may add at most five events to a window, and at most 10,000 fingerprints are tracked, so one account cannot raise the band alone; both tables are dropped when the window closes.
+- `event.rs` reads only the event `kind`, the commit `operation`, the `collection` and one in-process `DefaultHasher` fingerprint of the sender `did` from one Jetstream message. A `create` of `app.bsky.feed.post` is a post; everything else, including unknown kinds, is `Other`. Malformed JSON is rejected, and the record body is skipped by serde. The fingerprint is never persisted, logged or sent anywhere.
 - `reduce.rs` feeds each closed window through `weather::intensity` and `weather::intensity::smooth`, carrying only the previous raw band.
 - `client.rs` owns the socket: a 15-second connect timeout, reconnect with exponential backoff from 5 seconds to 5 minutes, and a one-second clock tick. While the relay is down, empty windows still close, so the band decays to `Calm` rather than holding the last value.
 
-The worker forwards each smoothed band as the additive `Event::RelayWind { intensity }` (serialised as `{"RelayWind":{"intensity":"calm"|"breeze"|"gale"}}`). No existing `Command` or `Event` changed. Nothing is persisted: no cursor is stored or replayed, a reconnect starts from the live tail, and each event is discarded after counting. No DID, post text or record content leaves the parser. The network disclosure is in the README "Network use" section.
+The worker forwards each smoothed band as the additive `Event::RelayWind { intensity }` (serialised as `{"RelayWind":{"intensity":"calm"|"breeze"|"gale"}}`). No existing `Command` or `Event` changed. Nothing is persisted: no cursor is stored or replayed, a reconnect starts from the live tail, and each event is discarded after counting. The per-window sender fingerprints are in memory only, live no longer than the open window, and never leave the parser; no DID, post text or record content does. The network disclosure is in the README "Network use" section.
+
+### Relay Wind: in-world effects (#184, Pumpkin)
+
+`crates/atmospheric-pumpkin/src/plugin/weather.rs` consumes the `RelayWind` event on the game side. It is a thin mapping, not a second policy layer: the worker only emits the event when `relay_wind_enabled` is on, and the plugin applies each received band to every online player. `Calm` clears the client weather; `Breeze` fades in light rain and a short leaf-particle and chime burst; `Gale` turns on full rain with rain particles and the rain sound. Java players receive the clientbound game-event packets (`begin/end raining`, `rain level change`); sound and particles use the edition-neutral player calls, so Bedrock players get the ambient burst without the weather packet. A missing or unknown intensity is ignored, so an older worker cannot disturb the game. The plugin keeps no relay state and performs no network I/O for this path.
 
 ### Almanac: event data and upcoming selection (#202, core)
 
@@ -933,6 +937,16 @@ and DID, the separate `server-session.json` (0600 on unix, no password), the
 absence of a player `session.json`, and file deletion on logout. The runtime
 and sidecar wire shapes for the new commands/events are pinned by the
 std-only encode/decode tests.
+
+### Local test overrides: PLC, handle service and extra trust roots
+
+`WorkerOptions::with_env` (in `worker/service.rs`) applies three optional environment variables, read by both `atmospheric-bridge` and `atmospheric-worker` before anything binds or spawns:
+
+- `ATMOSPHERIC_PLC_DIRECTORY` replaces the PLC directory used by the OAuth resolver and the labeler identity update.
+- `ATMOSPHERIC_HANDLE_SERVICE` replaces the handle service the OAuth resolver uses.
+- `ATMOSPHERIC_EXTRA_CA_FILE` names a PEM bundle; `base/trust.rs` adds its certificates to every HTTP client the worker builds (the shared worker client, the PDS XRPC agent and the refresh call). WebPKI roots stay in place and verification is never disabled.
+
+Unset variables change nothing. A URL must be `https://` and a set but empty, non-PEM or certificate-less file is an error that stops the binary before it binds. Errors name the variable only: neither the CA file's contents nor the URL value is echoed. Colibri and Relay WebSockets still use WebPKI roots only, so a private CA cannot serve them. This exists for local sandbox testing (`docs/PUMPKIN_PORT.md`); the public defaults are unchanged.
 
 ### M26: Colibri chat bridge core
 

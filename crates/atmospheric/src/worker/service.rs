@@ -152,6 +152,52 @@ impl WorkerOptions {
         self.launch_browser = false;
         self
     }
+
+    /// Apply the operator's environment overrides, for local test deployments
+    /// such as an Atmosphere sandbox. Unset variables change nothing.
+    ///
+    /// - `ATMOSPHERIC_PLC_DIRECTORY` replaces the PLC directory used by the
+    ///   OAuth resolver and the labeler identity update.
+    /// - `ATMOSPHERIC_HANDLE_SERVICE` replaces the handle service used to
+    ///   resolve handles during OAuth.
+    /// - `ATMOSPHERIC_EXTRA_CA_FILE` adds PEM trust roots (see
+    ///   `base::trust`).
+    ///
+    /// URLs must be `https://` and are stored without a trailing slash. A
+    /// malformed value is an error; the binaries refuse to start on it.
+    pub fn with_env(mut self) -> Result<Self, String> {
+        if let Some(url) = endpoint_from_env(PLC_DIRECTORY_ENV)? {
+            self.plc_directory = url.clone();
+            self.resolver.plc_directory = url;
+        }
+        if let Some(url) = endpoint_from_env(HANDLE_SERVICE_ENV)? {
+            self.resolver.handle_service = url;
+        }
+        crate::base::trust::install_from_env()?;
+        Ok(self)
+    }
+}
+
+/// Environment variable naming the PLC directory the worker reads.
+pub const PLC_DIRECTORY_ENV: &str = "ATMOSPHERIC_PLC_DIRECTORY";
+/// Environment variable naming the handle service the OAuth resolver uses.
+pub const HANDLE_SERVICE_ENV: &str = "ATMOSPHERIC_HANDLE_SERVICE";
+
+fn endpoint_from_env(name: &str) -> Result<Option<String>, String> {
+    match std::env::var(name) {
+        Ok(raw) => endpoint_value(name, &raw).map(Some),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(std::env::VarError::NotUnicode(_)) => Err(format!("{name} is not valid UTF-8")),
+    }
+}
+
+/// Validate one endpoint URL: `https://` only, no trailing slash.
+fn endpoint_value(name: &str, raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.len() <= "https://".len() || !trimmed.starts_with("https://") {
+        return Err(format!("{name} must be an https:// URL"));
+    }
+    Ok(trimmed.to_string())
 }
 
 /// Spawn the worker thread.
@@ -685,7 +731,7 @@ impl Worker {
             snapshot_version,
             polls: HashMap::new(),
             dpop: oauth::new_shared_dpop(),
-            http: reqwest::Client::builder()
+            http: crate::base::trust::http_builder()
                 .timeout(Duration::from_secs(30))
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new()),
@@ -11641,5 +11687,33 @@ mod tests {
 
         command_tx.send(Command::Shutdown).unwrap();
         handle.join().unwrap();
+    }
+}
+
+#[cfg(test)]
+mod endpoint_tests {
+    use super::endpoint_value;
+
+    #[test]
+    fn an_https_url_is_kept_without_a_trailing_slash() {
+        assert_eq!(
+            endpoint_value("X", " https://plc.example.test/ ").as_deref(),
+            Ok("https://plc.example.test")
+        );
+    }
+
+    #[test]
+    fn plain_http_and_bare_hosts_are_refused() {
+        assert!(endpoint_value("X", "http://plc.example.test").is_err());
+        assert!(endpoint_value("X", "plc.example.test").is_err());
+        assert!(endpoint_value("X", "https://").is_err());
+        assert!(endpoint_value("X", "").is_err());
+    }
+
+    #[test]
+    fn the_error_names_the_variable_only() {
+        let error = endpoint_value("ATMOSPHERIC_PLC_DIRECTORY", "http://x").unwrap_err();
+        assert!(error.contains("ATMOSPHERIC_PLC_DIRECTORY"));
+        assert!(!error.contains("http://x"));
     }
 }
