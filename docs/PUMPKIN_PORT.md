@@ -278,6 +278,21 @@ API names are from the `pumpkin:plugin@0.1.0` interface in the pinned crate. Pre
 | Local image paths for posts, avatar, banner and skin from a player's machine | The path would refer to the worker host, and the bridge refuses path commands | Companion screenshots are in-memory bytes; browser upload remains the route for other local images |
 | A private account per player for posting and social writes | One worker account | Additive worker `PlayerSession*` commands/events and `player-sessions.json`; UUID-to-DID resolution uses the identity service, and no credentials reach the client |
 
+## Sandbox verification (11 December 2026)
+
+Worker commands were run through the loopback bridge against the local Atmosphere sandbox (`atmosphereinabox`), with the trust and endpoint overrides from #sandbox (`ATMOSPHERIC_PLC_DIRECTORY`, `ATMOSPHERIC_HANDLE_SERVICE`, `ATMOSPHERIC_EXTRA_CA_FILE`). Sandbox accounts only. This is worker-level evidence; it is not an in-world run.
+
+| Command | Result |
+| --- | --- |
+| `Login` (app password, `user1.pds1`) | `LoggedIn` with the expected DID |
+| `PostText` | record created; read back via `listRecords` on the PDS |
+| `Like`, `Repost`, `Reply` on that post | `Posted` for each |
+| `GraphWrite` follow, unfollow, block, unblock | `GraphChanged` for each |
+| `SetProfileField` displayName | `ProfileUpdated` |
+| `GraphWrite` mute, unmute | **Not verified.** The PDS returns `No service configured for app.bsky.graph.muteActor`. Muting is an AppView procedure, and the sandbox has no AppView (the `full-stack` preset would add one). This is a sandbox limit, not a verified failure of the worker. |
+
+Not covered by the sandbox: AppView-backed reads (lists, graphs, profile AppView half, labels) and anything that needs a player client. The Pumpkin plugin was exercised only through the server console with `dev_console` on.
+
 ## Go/no-go gates
 
 ### Gate 1: transport and event-mapping spike
