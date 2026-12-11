@@ -149,7 +149,12 @@ fn run(
         );
     }
     let target = sender.as_player().map(|player| player.get_name());
-    runtime::runtime().queue(Work { request, target });
+    let console = target.is_none() && runtime::runtime().dev_console();
+    runtime::runtime().queue(Work {
+        request,
+        target,
+        console,
+    });
     tell(sender, "Queued; the result will appear here shortly.");
     Ok(())
 }

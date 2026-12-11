@@ -89,6 +89,7 @@ impl EventHandler<AsyncPlayerPreLoginEvent> for JoinGate {
                 player_name: data.player_name.clone(),
             },
             target: None,
+            console: false,
         });
         refuse(&mut data, GATE_OFFLINE);
         data
@@ -272,6 +273,7 @@ impl EventHandler<PlayerCustomPayloadEvent> for CompanionPayload {
             runtime::runtime().queue(runtime::Work {
                 request,
                 target: None,
+                console: false,
             });
         }
         data

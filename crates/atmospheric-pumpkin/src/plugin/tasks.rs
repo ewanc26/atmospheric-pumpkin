@@ -18,7 +18,7 @@ use serde_json::Value;
 use crate::bridge::{event_kind, field, field_bool, field_str};
 
 use super::companion;
-use super::runtime::{self, Work};
+use super::runtime::{self, Work, redact_urls};
 use super::weather;
 use super::work::{LabelerPlayer, Request, SweepPlayer};
 
@@ -90,8 +90,13 @@ fn tick(server: Server) {
             {
                 companion::send_failed(&server, uuid, id, "Atmospheric did not answer in time.");
             }
-        } else if let Some(target) = work.target.as_deref() {
-            runtime::tell_player(&server, target, "Atmospheric did not answer in time.");
+        } else {
+            runtime::reply(
+                &server,
+                work.target.as_deref(),
+                work.console,
+                "Atmospheric did not answer in time.",
+            );
         }
         if let Request::JoinGateCheck { request_id, .. } = work.request {
             rt.take_gate_uuid(request_id);
@@ -114,8 +119,13 @@ fn tick(server: Server) {
                 }
                 if work.request.expects().is_some() {
                     rt.begin(work);
-                } else if let Some(target) = work.target.as_deref() {
-                    runtime::tell_player(&server, target, work.request.format(&Value::Null));
+                } else {
+                    runtime::reply(
+                        &server,
+                        work.target.as_deref(),
+                        work.console,
+                        work.request.format(&Value::Null),
+                    );
                 }
             }
             Err(_) => {
@@ -130,8 +140,13 @@ fn tick(server: Server) {
                             "The atmospheric bridge is unavailable.",
                         );
                     }
-                } else if let Some(target) = work.target.as_deref() {
-                    runtime::tell_player(&server, target, "The atmospheric bridge is unavailable.");
+                } else {
+                    runtime::reply(
+                        &server,
+                        work.target.as_deref(),
+                        work.console,
+                        "The atmospheric bridge is unavailable.",
+                    );
                 }
                 if let Request::JoinGateCheck { request_id, .. } = work.request {
                     rt.take_gate_uuid(request_id);
@@ -194,19 +209,23 @@ fn apply_active(event: &Value, server: &Server) -> bool {
             }
         }
         other => {
-            if let Some(target) = work.target.as_deref() {
-                if failed {
-                    runtime::tell_player(
-                        server,
-                        target,
-                        format!(
-                            "Atmospheric worker error: {}",
-                            field_str(event, "Failed", "message").unwrap_or("unknown failure")
-                        ),
-                    );
-                } else {
-                    runtime::tell_player(server, target, other.format(event));
-                }
+            if failed {
+                runtime::reply(
+                    server,
+                    work.target.as_deref(),
+                    work.console,
+                    format!(
+                        "Atmospheric worker error: {}",
+                        field_str(event, "Failed", "message").unwrap_or("unknown failure")
+                    ),
+                );
+            } else {
+                runtime::reply(
+                    server,
+                    work.target.as_deref(),
+                    work.console,
+                    other.format(event),
+                );
             }
         }
     }
@@ -368,22 +387,6 @@ fn apply_gate_decision(event: &Value, request_id: u64) {
     // is logged by the proxy, so never put a capability URL in it. `atp link`
     // remains the only path that carries the URL, and only to its requester.
     rt.cache_gate(&uuid, allowed, redact_urls(message));
-}
-
-/// Replace whitespace-delimited URLs before text can reach a kick, log or
-/// action bar. This is intentionally broad: every event variant carrying a
-/// one-time capability is covered, not just `BrowserLink`.
-fn redact_urls(text: &str) -> String {
-    text.split_whitespace()
-        .map(|word| {
-            if word.starts_with("http://") || word.starts_with("https://") {
-                "[link withheld]"
-            } else {
-                word
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 fn apply_notifications(event: &Value) {

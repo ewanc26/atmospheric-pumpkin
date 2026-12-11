@@ -57,6 +57,10 @@ pub struct Settings {
     /// First-byte and between-bytes timeout for each worker response, in
     /// milliseconds. Bounds how long a login waits on a stuck worker.
     pub response_timeout_ms: u64,
+    /// Development only. Send the result of a command typed at the server
+    /// console to the server log, with capability URLs withheld. Off by
+    /// default; players always receive their own results in chat.
+    pub dev_console: bool,
 }
 
 impl Default for Settings {
@@ -71,6 +75,7 @@ impl Default for Settings {
             labeler_sweep_seconds: 60,
             connect_timeout_ms: 1_000,
             response_timeout_ms: 5_000,
+            dev_console: false,
         }
     }
 }
@@ -157,6 +162,14 @@ fn canonical_uuid(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dev_console_is_off_by_default_and_opt_in() {
+        assert!(!Settings::default().dev_console);
+        let loaded =
+            Settings::parse(r#"{"worker_token":"t","dev_console":true}"#).expect("valid settings");
+        assert!(loaded.settings.dev_console);
+    }
 
     #[test]
     fn default_file_asks_the_operator_for_a_token() {
