@@ -244,7 +244,7 @@ API names are from the `pumpkin:plugin@0.1.0` interface in the pinned crate. Pre
 | Follow, block, mute and their reverses (M23) | Command | Operator | Good | 3 |
 | Profile text edits (M65) | Command | Operator | Good | 3 |
 | Chat records and chat mirroring (M5) | `player-chat-event` | Operator | Partial. Operator's own messages only. Signed-chat behaviour untested | 1 |
-| Death posts and achievement announcements (#181) | `player-death-event`, `player-advancement-done-event` | Operator | Partial. The advancement event carries an ID only; compose the text from advancement data | 3 |
+| Death posts and achievement announcements (#181) | `player-death-event`, `player-advancement-done-event` | Operator | Partial, decided 11 December 2026: the pinned API gives the advancement ID only (no display title; `ext/advancement.rs` covers progress, not titles). Titles are derived from the ID. A vanilla title table would close this; it is deferred as a data decision | 3 |
 | Notification digest (M4) | Scheduler task; `show-actionbar` or system message | Operator | Substitute for the HUD panel. Never broadcast the operator's notifications | 1 |
 | Player-state snapshots (M6) | Player getters; command | Operator | Good | 3 |
 | Server profile publish (M10) | Command | Operator | Good | 3 |
@@ -255,7 +255,7 @@ API names are from the `pumpkin:plugin@0.1.0` interface in the pinned crate. Pre
 | Linked display names and pronouns (M45, M47) | `set-display-name`, `set-tab-list-name` | All | Good | 3 |
 | Colibri: inbound chat and profile prompts (M26, M33, M37) | Broadcast; per-player message | All (needs server account) | Good. Keep the control-character cleanup and length caps | 3 |
 | Colibri: outbound player chat (M26, M31, M32) | `player-chat-event` | Operator | Partial. As for chat records | 3 |
-| Colibri: join, leave, death, advancement notices (M28, M29) | `player-join-event`, `player-leave-event`, death and advancement events; `ColibriNotice` | All (server account) | Rework. Filtering by translation key and the hidden-line fallback do not carry over; check what `get-text` returns for translated lines | 1 (join/leave) |
+| Colibri: join, leave, death, advancement notices (M28, M29) | `player-join-event`, `player-leave-event`, death and advancement events; `ColibriNotice` | All (server account) | Decided 11 December 2026: join and leave lines are composed by the plugin from the player's name (`JoinNotice`, `LeaveNotice`), so the translation-key filter and hidden-line fallback are not needed. Death and advancement lines follow the same composed-text path. Not verified in-world | 1 (join/leave) |
 | Labeler triggers (M61, M62) | Join, leave, scheduler; op manager; statistics getters | All | Good. The plugin must capture op level and statistics | 3 |
 | Relay Wind ambient weather (#184) | `send-game-event`, `play-sound`, `spawn-particles` | All | Good. The worker gates the relay; the plugin maps calm/breeze/gale to client weather, sound and particles per player. An in-world look is still pending | 3 |
 | Counting Stones polls (#193) | Commands | Open/close: Operator. Vote: All | Partial. Votes resolve per player; private receipts arrive keyed by DID, so routing them needs a plugin-side UUID/DID mapping | Later |
@@ -292,6 +292,14 @@ Worker commands were run through the loopback bridge against the local Atmospher
 | `GraphWrite` mute, unmute | **Not verified.** The PDS returns `No service configured for app.bsky.graph.muteActor`. Muting is an AppView procedure, and the sandbox has no AppView (the `full-stack` preset would add one). This is a sandbox limit, not a verified failure of the worker. |
 
 Not covered by the sandbox: AppView-backed reads (lists, graphs, profile AppView half, labels) and anything that needs a player client. The Pumpkin plugin was exercised only through the server console with `dev_console` on.
+
+## Decisions (11 December 2026)
+
+Taken on the repository owner's behalf:
+
+- **#253, plugin unload.** Accepted option (a): reloads need a server restart. Upstream Pumpkin keeps a plugin's library loaded while its commands are registered; the fix belongs to upstream. Not reported upstream yet.
+- **Achievement titles.** Kept as ID-derived. The pinned API provides no display title, so closing the gap means a vanilla title table, which is a data decision and deferred.
+- **Colibri join and leave lines.** Composed by the plugin, not read from translated game text. The filter and fallback from the Horizon design are not carried over.
 
 ## Go/no-go gates
 
