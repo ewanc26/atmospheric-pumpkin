@@ -59,7 +59,13 @@ fn main() {
                 std::process::exit(2);
             }
         };
-    let mut options = WorkerOptions::new(data_dir);
+    let mut options = match WorkerOptions::new(data_dir).with_env() {
+        Ok(options) => options,
+        Err(error) => {
+            eprintln!("atmospheric-worker: {error}");
+            std::process::exit(2);
+        }
+    };
     if no_browser {
         options = options.no_browser();
     }

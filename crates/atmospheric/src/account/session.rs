@@ -22,7 +22,7 @@ use atrium_xrpc::{
     http::{self, Request, Response},
     types::AuthorizationToken,
 };
-use atrium_xrpc_client::reqwest::ReqwestClient;
+use atrium_xrpc_client::reqwest::{ReqwestClient, ReqwestClientBuilder};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 
@@ -192,7 +192,9 @@ pub fn agent_for_pds_with(pds_url: &str, dpop: SharedDpop) -> Agent {
         dpop: dpop.clone(),
     };
     let client = DpopClient {
-        inner: ReqwestClient::new(pds_url),
+        inner: ReqwestClientBuilder::new(pds_url)
+            .client(crate::base::trust::http_client())
+            .build(),
         dpop,
     };
     AtpAgent::new(client, store)
@@ -236,7 +238,7 @@ pub async fn resume(stored: &StoredSession, dpop: SharedDpop) -> Result<(Agent, 
     // The refresh endpoint takes the refresh token as the bearer token, and
     // the agent cannot seed its store without a full session, so this one
     // call goes through reqwest directly.
-    let response = reqwest::Client::new()
+    let response = crate::base::trust::http_client()
         .post(format!(
             "{}/xrpc/com.atproto.server.refreshSession",
             stored.pds_url.trim_end_matches('/')

@@ -938,6 +938,16 @@ absence of a player `session.json`, and file deletion on logout. The runtime
 and sidecar wire shapes for the new commands/events are pinned by the
 std-only encode/decode tests.
 
+### Local test overrides: PLC, handle service and extra trust roots
+
+`WorkerOptions::with_env` (in `worker/service.rs`) applies three optional environment variables, read by both `atmospheric-bridge` and `atmospheric-worker` before anything binds or spawns:
+
+- `ATMOSPHERIC_PLC_DIRECTORY` replaces the PLC directory used by the OAuth resolver and the labeler identity update.
+- `ATMOSPHERIC_HANDLE_SERVICE` replaces the handle service the OAuth resolver uses.
+- `ATMOSPHERIC_EXTRA_CA_FILE` names a PEM bundle; `base/trust.rs` adds its certificates to every HTTP client the worker builds (the shared worker client, the PDS XRPC agent and the refresh call). WebPKI roots stay in place and verification is never disabled.
+
+Unset variables change nothing. A URL must be `https://` and a set but empty, non-PEM or certificate-less file is an error that stops the binary before it binds. Errors name the variable only: neither the CA file's contents nor the URL value is echoed. Colibri and Relay WebSockets still use WebPKI roots only, so a private CA cannot serve them. This exists for local sandbox testing (`docs/PUMPKIN_PORT.md`); the public defaults are unchanged.
+
 ### M26: Colibri chat bridge core
 
 Colibri is atpcraft's chat layer: a channel lives in a community repo and the

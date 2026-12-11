@@ -12,6 +12,10 @@
 //! - `--listen <ip:port>` — a loopback address (or `ATMOSPHERIC_BRIDGE_ADDR`;
 //!   default `127.0.0.1:8788`; port 0 picks a free port);
 //! - `--no-browser` — never open the system browser for OAuth logins;
+//! - `ATMOSPHERIC_PLC_DIRECTORY`, `ATMOSPHERIC_HANDLE_SERVICE` — optional
+//!   `https://` overrides for the PLC directory and handle service (local test
+//!   deployments only; see `WorkerOptions::with_env`);
+//! - `ATMOSPHERIC_EXTRA_CA_FILE` — optional PEM bundle of extra trust roots;
 //! - `ATMOSPHERIC_BRIDGE_TOKEN` — **required**. Every `/command`, `/events` and
 //!   `/state` request must carry `Authorization: Bearer <token>`. It is read
 //!   from the environment only, never from the command line (which `ps` shows),
@@ -110,14 +114,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // let any local process drive the operator's account.
     let token = required_token()?;
 
+    // Read the environment overrides first, so a malformed one refuses to start
+    // before the port is taken.
+    let mut options = WorkerOptions::new(args.data_dir).with_env()?;
+    if args.no_browser {
+        options = options.no_browser();
+    }
+
     // Bind before starting the worker, so a taken port fails fast.
     let listener = tokio::net::TcpListener::bind(address).await?;
     let bound = listener.local_addr()?;
 
-    let mut options = WorkerOptions::new(args.data_dir);
-    if args.no_browser {
-        options = options.no_browser();
-    }
     let bridge = Bridge::start(options, DEFAULT_CAPACITY)?;
 
     let app = router(

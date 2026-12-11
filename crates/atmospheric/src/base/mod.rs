@@ -8,3 +8,4 @@ pub mod error;
 pub mod records;
 pub mod signing;
 pub mod tid;
+pub mod trust;
