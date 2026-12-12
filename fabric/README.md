@@ -6,7 +6,8 @@ AtProto credentials on the server plugin.
 
 ## Install
 
-- Minecraft `26.3`, Fabric Loader `>=0.20.1`, Java `>=25`, Fabric API.
+- Minecraft `26.4`, Fabric Loader `>=0.20.1`, Java `>=25`, Fabric API `0.169.3+26.4`.
+- The in-game skin preview is disabled on 26.4 (the skin publish is unaffected).
 - Copy the built jar from `build/libs/` into `mods/`.
 - Join a server running the matching Atmospheric Horizon Pumpkin plugin.
 
