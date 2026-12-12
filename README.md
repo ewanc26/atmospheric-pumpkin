@@ -1,4 +1,8 @@
 <p align="center">
+  <img src="docs/logo.svg" alt="atmospheric-pumpkin" width="160">
+</p>
+
+<p align="center">
   <a href="https://github.com/ewanc26/atmospheric-pumpkin/actions/workflows/ci.yml"><img src="https://github.com/ewanc26/atmospheric-pumpkin/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/ewanc26/atmospheric-pumpkin/releases/latest"><img src="https://img.shields.io/github/v/release/ewanc26/atmospheric-pumpkin?label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/ewanc26/atmospheric-pumpkin?label=licence" alt="AGPL-3.0"></a>
