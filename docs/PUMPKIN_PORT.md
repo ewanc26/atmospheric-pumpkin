@@ -332,7 +332,7 @@ Pumpkin calls itself pre-release and its docs say the plugin API "may change at 
 | `pumpkin-plugin-api` | Git dependency pinned to commit `eda69440e6369c5f8a05c3f69fc809c40dab93a6` (the `0.2.2+26.3-26.60` tag). Newest crates.io release is `0.2.1+26.3-26.51`, which is WIT v0.1 only |
 | Plugin interface | `pumpkin:plugin@0.2.0` (WIT v0.2) from the pinned commit. The v0.1 interface, which the crates.io 0.2.1 release carries, was validated earlier [validated] |
 | Target | `wasm32-wasip3`, `crate-type = ["cdylib"]`, on the Rust 1.100.1 toolchain pinned by `crates/atmospheric-pumpkin/rust-toolchain.toml`. The 0.2.2 build used `wasm32-wasip2` on 1.95.0 (see [the 0.3.0 migration](#pumpkin-030-migration)) |
-| Fabric companion | Minecraft `26.3`, Fabric Loader `0.20.1`, Fabric API `0.167.0+26.3`, Java release `25`, Loom `1.19-SNAPSHOT` [build-validated] |
+| Fabric companion | Minecraft `26.4`, Fabric Loader `0.20.1`, Fabric API `0.169.3+26.4`, Java release `25`, Loom `1.19.7` [build-validated on 26.4; `ProtocolSelfTest` passes; in-game skin preview disabled on 26.4, not verified in game] |
 | Companion protocol | `atmospheric:play`, envelope version `1`; chunk `<= 28672` bytes, `<= 4096` chunks, message `<= 8 MiB`, assembly TTL `60 s` [build-validated] |
 
 No `0.2.2` crate is published, so the API comes from the upstream tag's commit. The v0.2 component loads on the `0.2.2+26.3-26.60` binary and on a `0.2.2+26.3-26.63` build from upstream source [validated]; on the 26.63 build, shutdown logs a command-unload warning (#253). Record a checksum for the exact live binary before publishing release artifacts.
