@@ -6,15 +6,12 @@
 //! enqueue notices for the scheduler.
 
 use pumpkin_plugin_api::events::{
-    AsyncPlayerPreLoginEvent, EventHandler, EventPriority, PlayerAdvancementDoneEvent,
+    AsyncPlayerPreLoginEvent, EventHandler, EventPriority, EventRef, PlayerAdvancementDoneEvent,
     PlayerChatEvent, PlayerCustomPayloadEvent, PlayerDeathEvent, PlayerJoinEvent, PlayerLeaveEvent,
 };
+use pumpkin_plugin_api::logging::{LogLevel, log};
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::uuid;
-use pumpkin_plugin_api::wit::pumpkin::plugin::event::{
-    AsyncPlayerPreLoginEventData, PlayerAdvancementDoneEventData, PlayerChatEventData,
-    PlayerCustomPayloadEventData, PlayerDeathEventData, PlayerJoinEventData, PlayerLeaveEventData,
-};
 use pumpkin_plugin_api::{Context, Server};
 
 use crate::config::settings::ChatMirror;
@@ -26,105 +23,127 @@ const GATE_DENIED: &str = "You are not permitted on this server.";
 
 /// Register the gate and the notice/mirror hooks.
 pub fn register(context: &Context) {
-    // The pre-login event is cancellable and has the authenticated UUID. It
-    // must not wait: refusing once and caching the verdict avoids stalling the
-    // server while the worker reads AppView and the identity service.
-    let _ = context.register_event_handler(JoinGate, EventPriority::Highest, true);
-    let _ = context.register_event_handler(ChatMirrorHandler, EventPriority::Normal, false);
-    let _ = context.register_event_handler(JoinNotice, EventPriority::Normal, false);
-    let _ = context.register_event_handler(LeaveNotice, EventPriority::Normal, false);
-    let _ = context.register_event_handler(DeathPost, EventPriority::Normal, false);
-    let _ = context.register_event_handler(AchievementPost, EventPriority::Normal, false);
-    let _ = context.register_event_handler(CompanionPayload, EventPriority::Normal, false);
+    // The pre-login event is blocking (the gate edits it) and has the
+    // authenticated UUID. It must not wait: refusing once and caching the
+    // verdict avoids stalling the server while the worker reads AppView and
+    // the identity service.
+    context.register_event_handler(JoinGate, EventPriority::Highest, true);
+    context.register_event_handler(ChatMirrorHandler, EventPriority::Normal, false);
+    context.register_event_handler(JoinNotice, EventPriority::Normal, false);
+    context.register_event_handler(LeaveNotice, EventPriority::Normal, false);
+    context.register_event_handler(DeathPost, EventPriority::Normal, false);
+    context.register_event_handler(AchievementPost, EventPriority::Normal, false);
+    context.register_event_handler(CompanionPayload, EventPriority::Normal, false);
 }
 
-fn refuse(data: &mut AsyncPlayerPreLoginEventData, reason: &str) {
+fn refuse(data: &mut AsyncPlayerPreLoginEvent, reason: &str) {
     data.cancelled = true;
     data.kick_message = TextComponent::text(reason);
+}
+
+/// The gate's decision for one pre-login event. Pure except for the bridge
+/// queue and the verdict cache; it never waits.
+fn decide(data: &mut AsyncPlayerPreLoginEvent) {
+    let rt = runtime::runtime();
+    if data.cancelled || !rt.gate_required() || !rt.gate_enabled() {
+        return;
+    }
+
+    let uuid = data.player_uuid.clone();
+    if let Some((allowed, message)) = rt.gate_verdict(&uuid) {
+        if !allowed {
+            let reason = if message.is_empty() {
+                GATE_DENIED
+            } else {
+                &message
+            };
+            refuse(data, reason);
+        }
+        return;
+    }
+
+    // One request per player is enough; a second spammed attempt must not
+    // create extra worker reads while the first is still in flight.
+    if rt.has_pending_gate(&uuid) {
+        refuse(data, GATE_OFFLINE);
+        return;
+    }
+
+    let Ok(bridge) = rt.bridge() else {
+        refuse(data, GATE_OFFLINE);
+        return;
+    };
+    let request_id = bridge.next_request_id();
+    rt.note_gate_request(request_id, &uuid);
+    rt.queue(runtime::Work {
+        request: Request::JoinGateCheck {
+            request_id,
+            player_uuid: uuid,
+            player_name: data.player_name.clone(),
+        },
+        target: None,
+    });
+    refuse(data, GATE_OFFLINE);
 }
 
 struct JoinGate;
 
 impl EventHandler<AsyncPlayerPreLoginEvent> for JoinGate {
-    fn handle(
-        &self,
-        _server: Server,
-        mut data: AsyncPlayerPreLoginEventData,
-    ) -> AsyncPlayerPreLoginEventData {
-        let rt = runtime::runtime();
-        if data.cancelled || !rt.gate_required() || !rt.gate_enabled() {
-            return data;
-        }
-
-        let uuid = data.player_uuid.clone();
-        if let Some((allowed, message)) = rt.gate_verdict(&uuid) {
-            if !allowed {
-                let reason = if message.is_empty() {
-                    GATE_DENIED
-                } else {
-                    &message
-                };
-                refuse(&mut data, reason);
-            }
-            return data;
-        }
-
-        // One request per player is enough; a second spammed attempt must not
-        // create extra worker reads while the first is still in flight.
-        if rt.has_pending_gate(&uuid) {
-            refuse(&mut data, GATE_OFFLINE);
-            return data;
-        }
-
-        let Ok(bridge) = rt.bridge() else {
-            refuse(&mut data, GATE_OFFLINE);
-            return data;
+    async fn handle(&self, _server: Server, event: EventRef<'_, AsyncPlayerPreLoginEvent>) {
+        let Ok(mut data) = event.get() else {
+            // Nothing can be refused without the record, so this login is
+            // admitted. The log line is the only trace of that.
+            log(
+                LogLevel::Error,
+                "atmospheric join gate could not read the pre-login event",
+            );
+            return;
         };
-        let request_id = bridge.next_request_id();
-        rt.note_gate_request(request_id, &uuid);
-        rt.queue(runtime::Work {
-            request: Request::JoinGateCheck {
-                request_id,
-                player_uuid: uuid,
-                player_name: data.player_name.clone(),
-            },
-            target: None,
-        });
-        refuse(&mut data, GATE_OFFLINE);
-        data
+        decide(&mut data);
+        if event.set(data).is_err() {
+            log(
+                LogLevel::Error,
+                "atmospheric join gate could not write its decision",
+            );
+        }
     }
 }
 
 struct ChatMirrorHandler;
 
 impl EventHandler<PlayerChatEvent> for ChatMirrorHandler {
-    fn handle(&self, _server: Server, data: PlayerChatEventData) -> PlayerChatEventData {
+    async fn handle(&self, _server: Server, event: EventRef<'_, PlayerChatEvent>) {
+        let Ok(data) = event.get() else {
+            return;
+        };
         let rt = runtime::runtime();
         if data.cancelled || rt.chat_mirror() == ChatMirror::Off {
-            return data;
+            return;
         }
         // Commands should not become chat records, and a player who is not the
         // configured operator must never publish through the worker's one
         // logged-in account, whatever their permission level says.
-        if data.message.starts_with('/') || !rt.is_operator_player(&data.player) {
-            return data;
+        if data.message.starts_with('/') || !rt.is_operator_player(&data.player).await {
+            return;
         }
         let request = match rt.chat_mirror() {
-            ChatMirror::Off => return data,
+            ChatMirror::Off => return,
             ChatMirror::Notice => {
                 Request::Notice(format!("{}: {}", data.player.get_name(), data.message))
             }
             ChatMirror::Record => Request::PostChatAuto(data.message.clone()),
         };
         rt.queue(runtime::Work::fire_and_forget(request));
-        data
     }
 }
 
 struct JoinNotice;
 
 impl EventHandler<PlayerJoinEvent> for JoinNotice {
-    fn handle(&self, _server: Server, data: PlayerJoinEventData) -> PlayerJoinEventData {
+    async fn handle(&self, _server: Server, event: EventRef<'_, PlayerJoinEvent>) {
+        let Ok(data) = event.get() else {
+            return;
+        };
         if !data.cancelled {
             let rt = runtime::runtime();
             let player_uuid = uuid::to_string(data.player.get_id());
@@ -145,14 +164,16 @@ impl EventHandler<PlayerJoinEvent> for JoinNotice {
                 players: vec![tasks::labeler_player(&data.player)],
             }));
         }
-        data
     }
 }
 
 struct LeaveNotice;
 
 impl EventHandler<PlayerLeaveEvent> for LeaveNotice {
-    fn handle(&self, _server: Server, data: PlayerLeaveEventData) -> PlayerLeaveEventData {
+    async fn handle(&self, _server: Server, event: EventRef<'_, PlayerLeaveEvent>) {
+        let Ok(data) = event.get() else {
+            return;
+        };
         if !data.cancelled {
             let rt = runtime::runtime();
             let player_uuid = uuid::to_string(data.player.get_id());
@@ -165,7 +186,6 @@ impl EventHandler<PlayerLeaveEvent> for LeaveNotice {
                 player_uuid,
             }));
         }
-        data
     }
 }
 
@@ -175,9 +195,12 @@ impl EventHandler<PlayerLeaveEvent> for LeaveNotice {
 struct DeathPost;
 
 impl EventHandler<PlayerDeathEvent> for DeathPost {
-    fn handle(&self, _server: Server, data: PlayerDeathEventData) -> PlayerDeathEventData {
+    async fn handle(&self, _server: Server, event: EventRef<'_, PlayerDeathEvent>) {
+        let Ok(data) = event.get() else {
+            return;
+        };
         let rt = runtime::runtime();
-        if !data.cancelled && rt.is_operator_player(&data.player) {
+        if !data.cancelled && rt.is_operator_player(&data.player).await {
             let text = plain_text(&data.death_message.get_text());
             if !text.is_empty() {
                 rt.queue(runtime::Work::fire_and_forget(Request::PostDeathMessage(
@@ -185,20 +208,18 @@ impl EventHandler<PlayerDeathEvent> for DeathPost {
                 )));
             }
         }
-        data
     }
 }
 
 struct AchievementPost;
 
 impl EventHandler<PlayerAdvancementDoneEvent> for AchievementPost {
-    fn handle(
-        &self,
-        _server: Server,
-        data: PlayerAdvancementDoneEventData,
-    ) -> PlayerAdvancementDoneEventData {
+    async fn handle(&self, _server: Server, event: EventRef<'_, PlayerAdvancementDoneEvent>) {
+        let Ok(data) = event.get() else {
+            return;
+        };
         let rt = runtime::runtime();
-        if !data.cancelled && rt.is_operator_player(&data.player) {
+        if !data.cancelled && rt.is_operator_player(&data.player).await {
             let title = achievement_title(&data.advancement_id);
             let text = plain_text(&format!(
                 "{} has made the advancement [{title}]",
@@ -208,7 +229,6 @@ impl EventHandler<PlayerAdvancementDoneEvent> for AchievementPost {
                 text,
             )));
         }
-        data
     }
 }
 
@@ -255,13 +275,12 @@ fn achievement_title(id: &str) -> String {
 struct CompanionPayload;
 
 impl EventHandler<PlayerCustomPayloadEvent> for CompanionPayload {
-    fn handle(
-        &self,
-        _server: Server,
-        data: PlayerCustomPayloadEventData,
-    ) -> PlayerCustomPayloadEventData {
+    async fn handle(&self, _server: Server, event: EventRef<'_, PlayerCustomPayloadEvent>) {
+        let Ok(data) = event.get() else {
+            return;
+        };
         if data.channel != companion::CHANNEL {
-            return data;
+            return;
         }
         let player_uuid = uuid::to_string(data.player.get_id());
         let player_name = data.player.get_name();
@@ -274,7 +293,6 @@ impl EventHandler<PlayerCustomPayloadEvent> for CompanionPayload {
                 target: None,
             });
         }
-        data
     }
 }
 

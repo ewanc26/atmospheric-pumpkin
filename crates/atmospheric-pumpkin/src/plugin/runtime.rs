@@ -184,27 +184,30 @@ impl Runtime {
     /// Every write through the worker's one account needs the operator
     /// permission **and** the configured UUID. Without a UUID, no player can
     /// publish through that account, whatever their permission level.
-    pub fn is_operator_player(&self, player: &Player) -> bool {
+    pub async fn is_operator_player(&self, player: &Player) -> bool {
+        let permitted = player.has_permission(metadata::NODE_POST.to_string()).await;
         operator_write_allowed(
             self.operator_uuid.as_deref(),
             &uuid::to_string(player.get_id()),
-            player.has_permission(metadata::NODE_POST),
+            permitted,
         )
     }
 
     /// A command sent by a player is checked against that player's UUID; the
     /// console has no player identity and keeps its existing operator access.
-    pub fn may_write_as_operator(&self, sender: &CommandSender, server: &Server) -> bool {
-        if !sender.has_permission(server, metadata::NODE_POST) {
+    pub async fn may_write_as_operator(&self, sender: &CommandSender, _server: &Server) -> bool {
+        if !sender.has_permission(metadata::NODE_POST.to_string()).await {
             return false;
         }
-        sender.as_player().is_none_or(|player| {
-            operator_write_allowed(
-                self.operator_uuid.as_deref(),
-                &uuid::to_string(player.get_id()),
-                player.has_permission(metadata::NODE_POST),
-            )
-        })
+        let Some(player) = sender.as_player() else {
+            return true;
+        };
+        let permitted = player.has_permission(metadata::NODE_POST.to_string()).await;
+        operator_write_allowed(
+            self.operator_uuid.as_deref(),
+            &uuid::to_string(player.get_id()),
+            permitted,
+        )
     }
 
     /// Which scheduler sweeps are due. Both clocks start at load, so a sweep
@@ -392,8 +395,8 @@ impl Runtime {
 
     /// True when the sender may use the worker's one account. Kept as an alias
     /// for callers that only have a `CommandSender`.
-    pub fn is_operator(&self, sender: &CommandSender, server: &Server) -> bool {
-        self.may_write_as_operator(sender, server)
+    pub async fn is_operator(&self, sender: &CommandSender, server: &Server) -> bool {
+        self.may_write_as_operator(sender, server).await
     }
 }
 
@@ -413,9 +416,12 @@ pub fn tell_player(server: &Server, target: &str, text: impl AsRef<str>) {
 /// Send one line to every online player that may use operator commands. Used
 /// only for the notification digest; capability URLs and per-player results
 /// are never broadcast.
-pub fn tell_operators(server: &Server, text: impl AsRef<str>) {
+pub async fn tell_operators(server: &Server, text: impl AsRef<str>) {
     for player in server.get_all_players() {
-        if player.has_permission(metadata::NODE_DIGEST) {
+        if player
+            .has_permission(metadata::NODE_DIGEST.to_string())
+            .await
+        {
             player.show_actionbar(TextComponent::text(text.as_ref()));
         }
     }

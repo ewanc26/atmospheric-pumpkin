@@ -1,18 +1,18 @@
 //! Scheduler-driven bridge work.
 //!
-//! Plugins for interface 0.1 run in a sequential WASM store. Every socket
-//! operation here is capped at 20 ms, commands are sent one at a time, and no
+//! Plugin callbacks share one sequential store on the host. Every socket
+//! operation here is bounded by a timeout, commands are sent one at a time, and no
 //! game callback waits on the worker. That is what keeps a slow, hung or dead
 //! bridge from delaying a tick.
 
 use pumpkin_plugin_api::logging::{LogLevel, log};
 use pumpkin_plugin_api::permission::PermissionLevel;
-use pumpkin_plugin_api::scheduler::SchedulerExt;
+use pumpkin_plugin_api::scheduler;
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::wit::pumpkin::plugin::player::{
     BedrockDisconnectReason, BedrockKickOptions, JavaKickOptions,
 };
-use pumpkin_plugin_api::{Context, CustomStatistic, Player, Server, StatisticCategory, uuid};
+use pumpkin_plugin_api::{CustomStatistic, Player, Server, StatisticCategory, uuid};
 use serde_json::Value;
 
 use crate::bridge::{event_kind, field, field_bool, field_str};
@@ -31,9 +31,9 @@ const ENDER_DRAGON_ID: i32 = 44;
 const POLL_TICKS: u64 = 10;
 
 /// Schedule state replay and the recurring poll.
-pub fn schedule(context: &Context) {
-    context.schedule_delayed_task(1, |_| seed());
-    context.schedule_repeating_task(POLL_TICKS, POLL_TICKS, tick);
+pub fn schedule() {
+    scheduler::schedule_delayed_task(1, |_| async { seed() });
+    scheduler::schedule_repeating_task(POLL_TICKS, POLL_TICKS, tick);
 }
 
 /// Replay the worker's latest state after load or hot reload. A failed seed
@@ -49,7 +49,7 @@ fn seed() {
     rt.sync_instance();
 }
 
-fn tick(server: Server) {
+async fn tick(server: Server) {
     let rt = runtime::runtime();
     let Ok(bridge) = rt.bridge() else {
         return;
@@ -87,7 +87,8 @@ fn tick(server: Server) {
             if let Some(uuid) = work.request.companion_uuid()
                 && let Some(id) = work.request.request_id()
             {
-                companion::send_failed(&server, uuid, id, "Atmospheric did not answer in time.");
+                companion::send_failed(&server, uuid, id, "Atmospheric did not answer in time.")
+                    .await;
             }
         } else if let Some(target) = work.target.as_deref() {
             runtime::tell_player(&server, target, "Atmospheric did not answer in time.");
@@ -127,7 +128,8 @@ fn tick(server: Server) {
                             uuid,
                             id,
                             "The atmospheric bridge is unavailable.",
-                        );
+                        )
+                        .await;
                     }
                 } else if let Some(target) = work.target.as_deref() {
                     runtime::tell_player(&server, target, "The atmospheric bridge is unavailable.");
@@ -142,8 +144,8 @@ fn tick(server: Server) {
     match bridge.poll() {
         Ok(events) => {
             for event in events {
-                if !apply_active(&event, &server) {
-                    apply_event(&event, &server);
+                if !apply_active(&event, &server).await {
+                    apply_event(&event, &server).await;
                 }
             }
         }
@@ -153,14 +155,14 @@ fn tick(server: Server) {
     if rt.digest_due() {
         rt.mark_digest();
         if let Some(text) = rt.take_digest() {
-            runtime::tell_operators(&server, text);
+            runtime::tell_operators(&server, text).await;
         }
     }
 }
 
 /// Route an event to the one command waiting for it. `Failed` is accepted as
 /// the answer to any active request; its text is shown only to the requester.
-fn apply_active(event: &Value, server: &Server) -> bool {
+async fn apply_active(event: &Value, server: &Server) -> bool {
     let rt = runtime::runtime();
     let Some((work, _)) = rt.active() else {
         return false;
@@ -175,7 +177,7 @@ fn apply_active(event: &Value, server: &Server) -> bool {
 
     rt.finish();
     if work.request.is_companion() {
-        companion::relay_event(server, event);
+        companion::relay_event(server, event).await;
         return true;
     }
     match work.request {
@@ -212,10 +214,10 @@ fn apply_active(event: &Value, server: &Server) -> bool {
     true
 }
 
-fn apply_event(event: &Value, server: &Server) {
+async fn apply_event(event: &Value, server: &Server) {
     match event_kind(event) {
         Some("JoinGateState") => apply_join_gate(event),
-        Some("JoinGateKicks") => apply_gate_kicks(event, server),
+        Some("JoinGateKicks") => apply_gate_kicks(event, server).await,
         Some("PlayerProfile") => apply_player_profile(event, server),
         Some("Notifications") => apply_notifications(event),
         // Never log a Failed message: it may carry a capability URL. The
@@ -231,7 +233,7 @@ fn apply_event(event: &Value, server: &Server) {
         | Some("PlayerPosted")
         | Some("PlayerDataFetched")
         | Some("PlayerSkinImage")
-        | Some("PlayerStatus") => companion::relay_event(server, event),
+        | Some("PlayerStatus") => companion::relay_event(server, event).await,
         // A decision without a live request is stale (usually from an earlier
         // worker instance). It can contain a link URL, so it is dropped here.
         Some("JoinGateDecision")
@@ -306,7 +308,7 @@ pub(crate) fn labeler_player(player: &Player) -> LabelerPlayer {
 
 /// The worker reports linked players whose DID left the gate list. Only those
 /// UUIDs are disconnected, and the reason is a fixed, link-free line.
-fn apply_gate_kicks(event: &Value, server: &Server) {
+async fn apply_gate_kicks(event: &Value, server: &Server) {
     let Some(players) = field(event, "JoinGateKicks", "players").and_then(Value::as_array) else {
         return;
     };
@@ -319,12 +321,15 @@ fn apply_gate_kicks(event: &Value, server: &Server) {
         };
         if let Some(player) = server.get_player_by_uuid(id) {
             if let Some(java) = player.as_java() {
-                java.kick(JavaKickOptions::new(TextComponent::text(GATE_SWEEP_DENIED)));
+                java.kick(JavaKickOptions::new(TextComponent::text(GATE_SWEEP_DENIED)))
+                    .await;
             } else if let Some(bedrock) = player.as_bedrock() {
-                bedrock.kick(&BedrockKickOptions::new(
-                    BedrockDisconnectReason::Kicked,
-                    GATE_SWEEP_DENIED,
-                ));
+                bedrock
+                    .kick(BedrockKickOptions::new(
+                        BedrockDisconnectReason::Kicked,
+                        GATE_SWEEP_DENIED,
+                    ))
+                    .await;
             }
         }
     }

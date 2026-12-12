@@ -187,7 +187,7 @@ fn chunks(id: u32, message: &str) -> Result<Vec<Vec<u8>>, String> {
 }
 
 /// Send a JSON reply only to the requesting player's Java client.
-pub fn send_json(server: &Server, player_uuid: &str, id: u64, message: Value) {
+pub async fn send_json(server: &Server, player_uuid: &str, id: u64, message: Value) {
     // The JSON request id is a u64; the envelope carries its low 32 bits,
     // exactly as the Fabric companion sends it.
     let id = id as u32;
@@ -207,32 +207,35 @@ pub fn send_json(server: &Server, player_uuid: &str, id: u64, message: Value) {
         return;
     };
     for envelope in envelopes {
-        java.send_custom_payload(CHANNEL, &envelope);
+        java.send_custom_payload(CHANNEL.to_string(), envelope)
+            .await;
     }
 }
 
-pub fn send_status(server: &Server, player_uuid: &str, id: u64, text: &str) {
+pub async fn send_status(server: &Server, player_uuid: &str, id: u64, text: &str) {
     send_json(
         server,
         player_uuid,
         id,
         json!({"v":1,"type":"status","id":id,"text":text}),
-    );
+    )
+    .await;
 }
 
-pub fn send_failed(server: &Server, player_uuid: &str, id: u64, message: &str) {
+pub async fn send_failed(server: &Server, player_uuid: &str, id: u64, message: &str) {
     send_json(
         server,
         player_uuid,
         id,
         json!({"v":1,"type":"session.failed","id":id,"message":redact_urls(message)}),
-    );
+    )
+    .await;
 }
 
 /// Translate one worker event into the companion's compact JSON event shape.
 /// Only the listed per-player variants are relayed; every one of them carries
 /// a UUID and request id, so no operator or nearby player receives the reply.
-pub fn relay_event(server: &Server, event: &Value) {
+pub async fn relay_event(server: &Server, event: &Value) {
     let Some(kind) = event_kind(event) else {
         return;
     };
@@ -302,7 +305,8 @@ pub fn relay_event(server: &Server, event: &Value) {
         uuid,
         field_u64(event, kind, "request_id").unwrap_or(0),
         reply,
-    );
+    )
+    .await;
 }
 
 fn session_state_text(state: &Value) -> String {

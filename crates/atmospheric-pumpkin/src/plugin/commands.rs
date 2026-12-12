@@ -47,7 +47,7 @@ impl Atp {
 }
 
 /// Register the permission nodes and the command tree.
-pub fn register(context: &Context) {
+pub async fn register(context: &Context) {
     for permission in [
         Permission {
             node: metadata::NODE_COMMAND.into(),
@@ -112,24 +112,28 @@ pub fn register(context: &Context) {
             .then(CommandNode::literal("reconnect").execute(Atp::new(Action::ColibriReconnect)))
             .then(CommandNode::literal("stop").execute(Atp::new(Action::ColibriStop))),
     );
-    context.register_command(command, metadata::NODE_COMMAND);
+    context
+        .register_command(command, metadata::NODE_COMMAND.to_string())
+        .await;
 }
 
 impl CommandHandler for Atp {
-    fn handle(
+    async fn handle(
         &self,
         sender: CommandSender,
         server: Server,
         args: ConsumedArgs,
     ) -> Result<i32, CommandError> {
-        run(self.action, &sender, &server, &args).map_err(|message| {
-            CommandError::CommandFailed(TextComponent::text(message.as_str()))
-        })?;
+        run(self.action, &sender, &server, &args)
+            .await
+            .map_err(|message| {
+                CommandError::CommandFailed(TextComponent::text(message.as_str()))
+            })?;
         Ok(0)
     }
 }
 
-fn run(
+async fn run(
     action: Action,
     sender: &CommandSender,
     server: &Server,
@@ -137,13 +141,17 @@ fn run(
 ) -> Result<(), String> {
     let request = build_request(action, sender, args)?;
     let allowed = match request.permission() {
-        Some(node) => sender.has_permission(server, node),
+        Some(node) => sender.has_permission(node.to_string()).await,
         None => true,
     };
     if !allowed {
         return Err("That command is limited to server operators.".into());
     }
-    if request.is_write() && !runtime::runtime().may_write_as_operator(sender, server) {
+    if request.is_write()
+        && !runtime::runtime()
+            .may_write_as_operator(sender, server)
+            .await
+    {
         return Err(
             "Writes through the worker account require the configured operator UUID.".into(),
         );
