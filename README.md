@@ -56,7 +56,7 @@ Not yet: a live-world playtest of the Pumpkin build (the isolated staging gates 
 
 | | |
 | --- | --- |
-| Rust | 1.95+ (pinned by `rust-toolchain.toml`) |
+| Rust | 1.95+ (pinned by `rust-toolchain.toml`); the Pumpkin plugin builds on stable for `wasm32-wasip3` (pinned by `crates/atmospheric-pumpkin/rust-toolchain.toml`) |
 | Game | Minecraft: Java Edition 26.3 through the official launcher |
 | Account | An AT Protocol account on the configured PDS, such as Bluesky (OAuth, or an app password as the fallback) |
 | OS | Linux for native staging; the worker is released for Linux x86_64, macOS arm64 and Windows x86_64 |

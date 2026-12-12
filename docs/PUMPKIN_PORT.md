@@ -124,7 +124,7 @@ The stdio pipe gave the Horizon build privacy, a single consumer and lifecycle f
 
 | Option | Plugin permissions | Host-enforced loopback | Cost |
 | --- | --- | --- | --- |
-| A. HTTP/1.1 over `wasi:sockets` (preferred) | `network.tcp.connect`, `network.loopback` | Yes [source] | Hand-rolled or small HTTP client; confirm that connect and read timeouts work on `wasm32-wasip2` [unverified] |
+| A. HTTP/1.1 over `wasi:sockets` (preferred) | `network.tcp.connect`, `network.loopback` | Yes [source] | Hand-rolled or small HTTP client on `std::net::TcpStream`. Connect, write and read over loopback work on `wasm32-wasip3` under a wasmtime 51 p3 linker with the same loopback policy [build-validated; the plugin under a real 0.3.0 server is still pending]. The 0.2 `wasip2` path is retired with the 0.3.0 migration |
 | B. `wasi:http` (`waki`, `golem-wasi-http`) | `http.outbound` | **No** [source] | Easier client; must be documented to operators as unrestricted outbound access |
 
 **The bridge must:**
@@ -331,7 +331,7 @@ Pumpkin calls itself pre-release and its docs say the plugin API "may change at 
 | `pumpkin-ARM64-macOS` SHA-256 | `b9fc3db0dfd41867c60abedc901539ec08da54454d2e8550fbd8e43a1c3447e1` (plan pin) |
 | `pumpkin-plugin-api` | Git dependency pinned to commit `eda69440e6369c5f8a05c3f69fc809c40dab93a6` (the `0.2.2+26.3-26.60` tag). Newest crates.io release is `0.2.1+26.3-26.51`, which is WIT v0.1 only |
 | Plugin interface | `pumpkin:plugin@0.2.0` (WIT v0.2) from the pinned commit. The v0.1 interface, which the crates.io 0.2.1 release carries, was validated earlier [validated] |
-| Target | `wasm32-wasip2`, `crate-type = ["cdylib"]` |
+| Target | `wasm32-wasip3`, `crate-type = ["cdylib"]`, on the stable toolchain pinned by `crates/atmospheric-pumpkin/rust-toolchain.toml`. The 0.2.2 build used `wasm32-wasip2` on 1.95.0 (see [the 0.3.0 migration](#pumpkin-030-migration)) |
 | Fabric companion | Minecraft `26.3`, Fabric Loader `0.20.1`, Fabric API `0.167.0+26.3`, Java release `25`, Loom `1.19-SNAPSHOT` [build-validated] |
 | Companion protocol | `atmospheric:play`, envelope version `1`; chunk `<= 28672` bytes, `<= 4096` chunks, message `<= 8 MiB`, assembly TTL `60 s` [build-validated] |
 
@@ -383,17 +383,37 @@ curl -fsS http://127.0.0.1:8788/healthz
 
 Omit `--no-browser` only when the operator can complete OAuth in a browser on that host. `ATMOSPHERIC_DATA_DIR` and `ATMOSPHERIC_BRIDGE_ADDR` are the alternatives to the two flags.
 
+### Pumpkin 0.3.0 migration
+
+Pumpkin `0.3.0+26.4-26.70` (tag commit `6f6321a`) removed the v0.1 plugin API and its WASI 0.2 host bindings. The host links WASI 0.3 only, so this branch changes the plugin's target and toolchain and keeps its transport.
+
+| Change | Detail |
+| --- | --- |
+| Plugin API pin | `pumpkin-plugin-api` git rev `6f6321a824462476d958f854b29c11bf005e6993` (tag `0.3.0+26.4-26.70`), WIT `pumpkin:plugin@0.2.0` with the async `handle-event` ABI |
+| Target and toolchain | `wasm32-wasip3` on stable, selected by `crates/atmospheric-pumpkin/rust-toolchain.toml`. The root workspace stays on 1.95.0 |
+| Transport | Unchanged: HTTP/1.1 over `std::net::TcpStream`. Under `wasm32-wasip3` the component imports `wasi:sockets/types@0.3.0`; the host's p3 linker provides it, and `network.loopback` is enforced by the same socket address check |
+| Event handlers | Only the join gate is blocking. It reads the pre-login event, decides, and writes it back. If the write is refused, the login is admitted and an error is logged; this is the one fail-open path |
+
+Validation on this branch:
+
+- `scripts/check-pumpkin.sh` passes: format, 34 host tests, `clippy -D warnings` for host and wasip3, and the component build [build-validated].
+- Root gates pass on 1.95.0: layout check and fixture test, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` [build-validated].
+- Transport on WASI 0.3: a `wasm32-wasip3` `TcpStream` client, run under a wasmtime 51 host with the p3 linker and the pumpkin loopback policy, connects, writes and reads over loopback [build-validated, scratch host outside the repository].
+- Live load: the Pumpkin 0.3.0 server built from the upstream tag loaded the plugin with the four requested permissions and no panics, traps or errors. The plugin then noticed a restart of the bridge and logged `atmospheric worker restarted`, which shows it polls the loopback bridge over the WASI 0.3 socket [validated on a scratch world, outside the repository]. The scratch server had telemetry and permission prompts disabled.
+
+Not yet validated: in-world behaviour on 0.3.0 (joins, the gate, chat, commands), and the live 26.3 server, which is unchanged and still runs the 0.2 plugin.
+
 ### B: Pumpkin plugin
 
-The plugin lives in `crates/atmospheric-pumpkin`, excluded from the root workspace, with its own committed lockfile. It builds against the repository's pinned Rust 1.95.0 toolchain; Pumpkin's server declares `rust-version = "1.97"`, but the plugin API crate and `wit-bindgen` declare none. The paired WIT set loads on the newer server [validated].
+The plugin lives in `crates/atmospheric-pumpkin`, excluded from the root workspace, with its own committed lockfile and its own `rust-toolchain.toml` (stable, with the `wasm32-wasip3` target). The root workspace keeps the repository's pinned Rust 1.95.0 toolchain, because 1.95 has no WASI 0.3 target and Pumpkin 0.3.0 hosts only WASI 0.3.
 
 ```bash
 # from the repository root
 ./scripts/build-pumpkin.sh
-# prints crates/atmospheric-pumpkin/target/wasm32-wasip2/release/atmospheric_pumpkin.wasm
+# prints crates/atmospheric-pumpkin/target/wasm32-wasip3/release/atmospheric_pumpkin.wasm
 ```
 
-The script selects the toolchain with `rustup show active-toolchain` and passes `RUSTC=$(rustup which rustc)` to avoid Homebrew's `cargo`/`rustc` shadowing the rustup shim. `./scripts/check-pumpkin.sh` runs the format, host test, host clippy, WASI clippy and component build checks with that same pinned toolchain [validated]; CI uses it in the `pumpkin-plugin` job. The root workspace gates remain `cargo fmt --all -- --check`, `cargo test --locked --workspace` and `cargo clippy --locked --workspace --all-targets -- -D warnings` [validated].
+The scripts resolve the toolchain from the plugin directory and put that toolchain's `bin` first on `PATH`, to avoid Homebrew's `cargo`/`rustc` shadowing the rustup shim. `./scripts/check-pumpkin.sh` runs the format, host test, host clippy, WASI clippy and component build checks with that toolchain [build-validated on 0.3.0]; CI uses it in the `pumpkin-plugin` job. The root workspace gates remain `cargo fmt --all -- --check`, `cargo test --locked --workspace` and `cargo clippy --locked --workspace --all-targets -- -D warnings` [validated].
 
 The plugin lockfile is committed. The generated component is about 986 KB and contains no ATProto credentials or PDS URLs.
 
@@ -531,7 +551,7 @@ Merge A first, then rebase B onto it. Follow `AGENTS.md`: atomic commits, linear
 | Gate bypass through offline-mode or unverified UUIDs | B | Document the requirement and refuse to arm the gate when it cannot be met, if the API allows detecting it |
 | Gate fails open when the bridge is down | B | "Gate required" plugin setting |
 | Server card advertises Horizon's revision | B | Do not publish cards; fix in a separate worker change |
-| Toolchain mismatch (1.95.0 vs Pumpkin's 1.97) | B | Confirm early |
+| Toolchain mismatch (1.95.0 vs Pumpkin's 1.97) | B | Resolved for the plugin: it builds on stable for `wasm32-wasip3`, which Pumpkin 0.3.0 requires. The root workspace stays on 1.95.0 |
 | Remote OAuth cannot complete | A, B | Document app password, or run login on the host |
 | Companion enables a client to claim another player's session | Worker, plugin | Resolve UUID-to-DID through the identity service only; never trust a client DID; keep bridge token off the client |
 | Chunked companion payloads exhaust the sequential WASM store | Plugin | Enforce 28 KiB chunks, 4096 chunks, 8 MiB messages, 60 s expiry; reassemble and enqueue only, then relay from scheduler tasks |

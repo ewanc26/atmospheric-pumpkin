@@ -23,7 +23,9 @@
   },
   "plugin": {
     "crate": "crates/atmospheric-pumpkin",
-    "target": "wasm32-wasip2",
+    "target": "wasm32-wasip3",
+    "toolchain": "stable (crates/atmospheric-pumpkin/rust-toolchain.toml)",
+    "pumpkin_030_scratch_validated": "0.3.0+26.4-26.70 scratch server, outside the repository; live 26.3 server unchanged",
     "metadata_name": "atmospheric",
     "requested_permissions": [
       "network.tcp.connect",
@@ -32,7 +34,7 @@
       "fs.write.data"
     ],
     "forbidden_permissions": ["http.outbound", "network.outbound"],
-    "artifact_sha256": "686c43fe5a30a41fee01d87a4af1a679d1fe0fb133a76cafcf86fef490e3d571"
+    "artifact_sha256": "77b812b648d6f62c0f720a6fd278cbdd7fc2a2344495affd50dad3ec12aec946"
   },
   "bridge": {
     "crate": "crates/atmospheric-bridge",
