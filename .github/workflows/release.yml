@@ -97,7 +97,7 @@ jobs:
           mkdir -p dist
           cp target/release/atmospheric-bridge \
             "dist/atmospheric-bridge-${GITHUB_REF_NAME}-linux-x86_64"
-          cp crates/atmospheric-pumpkin/target/wasm32-wasip2/release/atmospheric_pumpkin.wasm \
+          cp crates/atmospheric-pumpkin/target/wasm32-wasip3/release/atmospheric_pumpkin.wasm \
             "dist/atmospheric-${GITHUB_REF_NAME}.wasm"
           cp docs/PUMPKIN_PORT.md "dist/PUMPKIN_PORT-${GITHUB_REF_NAME}.md"
           cp docs/PUMPKIN_CONFIG.example.json \

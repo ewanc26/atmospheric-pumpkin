@@ -1,0 +1,9 @@
+# The plugin builds for wasm32-wasip3, which the repository-wide 1.95.0 pin
+# (rust-toolchain.toml) predates. Pumpkin 0.3.0 hosts only WASI 0.3, and
+# upstream builds its plugin fixtures on stable, so the plugin follows stable.
+# Other crates keep the repository pin.
+[toolchain]
+channel = "stable"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
+targets = ["wasm32-wasip3"]
