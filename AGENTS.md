@@ -49,7 +49,7 @@ cargo test --workspace --locked
 
 The dependency-free layout check and its isolated fixture test run in CI's `check` job. The check enforces single-word Rust filenames everywhere plus scope placement and `mod.rs` declarations in every Rust crate (`atmospheric`, `atmospheric-server`, `atmospheric-bridge` and `atmospheric-pumpkin`).
 
-Pumpkin plugin build (requires the wasm32-wasip2 target):
+Pumpkin plugin build (targets `wasm32-wasip3`; the plugin's own `rust-toolchain.toml` selects stable):
 
 ```bash
 cargo fetch --locked
