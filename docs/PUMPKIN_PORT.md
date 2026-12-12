@@ -6,7 +6,7 @@ Evidence labels used below:
 
 - **[source]**: read from this repository, from the published `pumpkin-plugin-api` crate, or from Pumpkin's server source at tag [`0.2.2+26.3-26.60`](https://github.com/Pumpkin-MC/Pumpkin/tree/0.2.2%2B26.3-26.60). Not exercised at runtime.
 - **[research]**: carried over from the research report and notes.
-- **[validated]**: exercised on 29 November 2026 against the live Pumpkin binary `0.2.2+26.3-26.63` in an isolated staging world, with a loopback fake identity/AppView service standing in for Bluesky.
+- **[validated]**: exercised on 29 November 2026 against Pumpkin binary `0.2.2+26.3-26.63` in an isolated staging world, with a loopback fake identity/AppView service standing in for Bluesky.
 - **[build-validated]**: compiled and self-tested locally, including the Fabric companion's pure protocol test, but not exercised in an in-world playtest.
 - **[unverified]**: an expectation that still needs a spike or real-account run.
 
@@ -326,7 +326,7 @@ Pumpkin calls itself pre-release and its docs say the plugin API "may change at 
 
 | Input | Pin |
 | --- | --- |
-| Server release | `0.2.2+26.3-26.60` was the plan pin; validation used the live binary `0.2.2+26.3-26.63` at `/Volumes/Storage/Services/server/MC/Pumpkin/target/release/pumpkin` [validated] |
+| Server release | `0.2.2+26.3-26.60` was the plan pin; validation used the `0.2.2+26.3-26.63` staging binary [validated]; the path originally recorded here, `/Volumes/Storage/Services/server/MC/Pumpkin/target/release/pumpkin`, does not exist on the current machine |
 | `pumpkin-X64-Linux` SHA-256 | `3755df414cdece664223388a93421c5c674682f5b9264387416b8a9074cd8d59` (plan pin) |
 | `pumpkin-ARM64-macOS` SHA-256 | `b9fc3db0dfd41867c60abedc901539ec08da54454d2e8550fbd8e43a1c3447e1` (plan pin) |
 | `pumpkin-plugin-api` | Git dependency pinned to commit `eda69440e6369c5f8a05c3f69fc809c40dab93a6` (the `0.2.2+26.3-26.60` tag). Newest crates.io release is `0.2.1+26.3-26.51`, which is WIT v0.1 only |
@@ -401,7 +401,7 @@ Validation on this branch:
 - Transport on WASI 0.3: a `wasm32-wasip3` `TcpStream` client, run under a wasmtime 51 host with the p3 linker and the pumpkin loopback policy, connects, writes and reads over loopback [build-validated, scratch host outside the repository].
 - Live load: the Pumpkin 0.3.0 server built from the upstream tag loaded the plugin with the four requested permissions and no panics, traps or errors. The plugin then noticed a restart of the bridge and logged `atmospheric worker restarted`, which shows it polls the loopback bridge over the WASI 0.3 socket [validated on a scratch world, outside the repository]. The scratch server had telemetry and permission prompts disabled.
 
-Not yet validated: in-world behaviour on 0.3.0 (joins, the gate, chat, commands), and the live 26.3 server, which is unchanged and still runs the 0.2 plugin.
+Not yet validated: in-world behaviour on 0.3.0 (joins, the gate, chat, commands), and the 26.3 server install, which was not modified. Its running state and installed plugin were not re-verified.
 
 ### B: Pumpkin plugin
 
