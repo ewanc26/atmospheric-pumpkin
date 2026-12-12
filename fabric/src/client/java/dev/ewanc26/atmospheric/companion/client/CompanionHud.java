@@ -3,7 +3,6 @@ package dev.ewanc26.atmospheric.companion.client;
 import java.util.List;
 
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -20,7 +19,7 @@ public final class CompanionHud {
 				CompanionHud::extract);
 	}
 
-	private static void extract(GuiGraphicsExtractor graphics, DeltaTracker delta) {
+	private static void extract(GuiGraphicsExtractor graphics) {
 		Minecraft client = Minecraft.getInstance();
 		if (client.player == null) {
 			return;

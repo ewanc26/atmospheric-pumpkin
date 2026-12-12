@@ -72,8 +72,8 @@ public final class CompanionScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		super.extractRenderState(graphics);
 		int x = this.width / 2 - 140;
 		int y = this.height / 2 - 70;
 		graphics.text(this.font, "Bluesky handle", x, y - 12, 0xFFFFFFFF, false);
