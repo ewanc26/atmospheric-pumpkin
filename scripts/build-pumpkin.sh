@@ -15,7 +15,7 @@ if [[ "${1:-}" == "--debug" ]]; then
   profile="dev"
 fi
 
-# The plugin has its own rust-toolchain.toml (stable, for wasm32-wasip3), so
+# The plugin has its own rust-toolchain.toml (Rust 1.100.1, for wasm32-wasip3), so
 # resolve the toolchain from the plugin directory, not the repository root.
 toolchain="$(rustup show active-toolchain | awk '{print $1}')"
 rustup target add --toolchain "$toolchain" wasm32-wasip3 >/dev/null

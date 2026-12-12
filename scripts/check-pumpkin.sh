@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run every host and WASI check for the Pumpkin plugin.
 #
-# The plugin has its own rust-toolchain.toml (stable, for wasm32-wasip3), so
+# The plugin has its own rust-toolchain.toml (Rust 1.100.1, for wasm32-wasip3), so
 # every check runs from the plugin directory with that toolchain selected. The
 # wasm32-wasip3 sysroot and the host tools then come from the same toolchain.
 set -euo pipefail

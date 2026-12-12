@@ -56,7 +56,7 @@ Not yet: a live-world playtest of the Pumpkin build (the isolated staging gates 
 
 | | |
 | --- | --- |
-| Rust | 1.95+ (pinned by `rust-toolchain.toml`); the Pumpkin plugin builds on stable for `wasm32-wasip3` (pinned by `crates/atmospheric-pumpkin/rust-toolchain.toml`) |
+| Rust | 1.95+ (pinned by `rust-toolchain.toml`); the Pumpkin plugin builds on Rust 1.100.1 for `wasm32-wasip3` (pinned by `crates/atmospheric-pumpkin/rust-toolchain.toml`) |
 | Game | Minecraft: Java Edition 26.3 through the official launcher |
 | Account | An AT Protocol account on the configured PDS, such as Bluesky (OAuth, or an app password as the fallback) |
 | OS | Linux for native staging; the worker is released for Linux x86_64, macOS arm64 and Windows x86_64 |
@@ -66,7 +66,7 @@ Not yet: a live-world playtest of the Pumpkin build (the isolated staging gates 
 
 Three parts, from the [Pumpkin plugin guide](docs/PUMPKIN_PORT.md#b-pumpkin-plugin):
 
-1. **Server plugin.** Build `atmospheric_pumpkin.wasm` with `./scripts/build-pumpkin.sh` (or download it from [Releases](https://github.com/ewanc26/atmospheric-pumpkin/releases)) and copy it to the server's `plugins/` folder. Pre-approve only `network.tcp.connect`, `network.loopback`, `fs.read.data` and `fs.write.data`.
+1. **Server plugin.** Build `atmospheric_pumpkin.wasm` with `./scripts/build-pumpkin.sh` (or download it from [Releases](https://github.com/ewanc26/atmospheric-pumpkin/releases)) and copy it to the server's `plugins/` folder. This build needs Pumpkin `0.3.0+26.4-26.70` or later; servers on 0.2.x cannot load it. Pre-approve only `network.tcp.connect`, `network.loopback`, `fs.read.data` and `fs.write.data`.
 2. **Bridge.** Run `atmospheric-bridge` (from [Releases](https://github.com/ewanc26/atmospheric-pumpkin/releases) or built with `cargo build --release -p atmospheric-bridge`) on the server host, bound to `127.0.0.1`, with `ATMOSPHERIC_BRIDGE_TOKEN` set. The plugin's `config.json` holds the same token. The bridge is the only process that talks to the AT Protocol.
 3. **Client companion (optional).** Copy the Fabric companion jar to each player's `mods/` folder for screenshots, keybinds and the session screen. It needs Minecraft 26.3, Fabric Loader 0.20.1+, Fabric API and Java 25+. It holds no credentials.
 
