@@ -5,7 +5,7 @@
 //! never imports `crates/atmospheric`, never holds a PDS credential, and never
 //! sees a stored file outside its own `config.json`.
 //!
-//! The transport is HTTP/1.1 over `std::net::TcpStream` (WASI 0.2 sockets),
+//! The transport is HTTP/1.1 over `std::net::TcpStream` (WASI 0.3 sockets),
 //! so Pumpkin's `network.loopback` permission is enforced by the host at
 //! connect time. `http.outbound` is not requested.
 

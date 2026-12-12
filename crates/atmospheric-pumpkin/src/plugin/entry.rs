@@ -17,7 +17,7 @@ impl Plugin for Atmospheric {
         metadata::metadata()
     }
 
-    fn on_load(&self, context: Context) -> pumpkin_plugin_api::Result<()> {
+    async fn on_load(&self, context: Context) -> pumpkin_plugin_api::Result<()> {
         // Never return Err for a bad settings file: Pumpkin would disable the
         // plugin, which would silently open a gated server. A broken file is
         // kept as `Config::Broken` and refuses logins instead.
@@ -32,9 +32,9 @@ impl Plugin for Atmospheric {
         }
         state::install(config.clone());
         runtime::install(&config);
-        commands::register(&context);
+        commands::register(&context).await;
         events::register(&context);
-        tasks::schedule(&context);
+        tasks::schedule();
         Ok(())
     }
 }
