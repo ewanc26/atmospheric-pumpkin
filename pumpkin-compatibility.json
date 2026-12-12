@@ -4,6 +4,16 @@
   "scope": "server integration plus optional Fabric client companion",
   "parity_claim": "client-assisted 1:1 surface coverage at build level; live in-world verification is still pending",
   "validated_on": "2026-11-29",
+  "stack_note": "The top-level pumpkin and plugin_api blocks describe the live 26.3 server and the 0.2 plugin API. The current build target is described by pumpkin_030 and by plugin.",
+  "pumpkin_030": {
+    "reported_version": "0.3.0+26.4-26.70",
+    "source_tag": "0.3.0+26.4-26.70",
+    "source_commit": "6f6321a824462476d958f854b29c11bf005e6993",
+    "plugin_api_wit": "pumpkin:plugin@0.2.0 (async ABI)",
+    "wasi": "0.3",
+    "scratch_load_validated": true,
+    "scratch_validation_note": "Loaded on a scratch server outside the repository; in-world joins, gate, chat and commands are not yet validated. The live 26.3 server is unchanged."
+  },
   "pumpkin": {
     "reported_version": "0.2.2+26.3-26.63",
     "binary": "/Volumes/Storage/Services/server/MC/Pumpkin/target/release/pumpkin",
@@ -24,7 +34,7 @@
   "plugin": {
     "crate": "crates/atmospheric-pumpkin",
     "target": "wasm32-wasip3",
-    "toolchain": "stable (crates/atmospheric-pumpkin/rust-toolchain.toml)",
+    "toolchain": "1.100.1 (crates/atmospheric-pumpkin/rust-toolchain.toml)",
     "pumpkin_030_scratch_validated": "0.3.0+26.4-26.70 scratch server, outside the repository; live 26.3 server unchanged",
     "metadata_name": "atmospheric",
     "requested_permissions": [
@@ -34,7 +44,7 @@
       "fs.write.data"
     ],
     "forbidden_permissions": ["http.outbound", "network.outbound"],
-    "artifact_sha256": "77b812b648d6f62c0f720a6fd278cbdd7fc2a2344495affd50dad3ec12aec946"
+    "artifact_sha256": "288698746a7e50fe042a0cf97f0e0c8955f7abe451730a0bc1b2de4380f205eb"
   },
   "bridge": {
     "crate": "crates/atmospheric-bridge",

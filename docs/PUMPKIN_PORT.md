@@ -55,7 +55,7 @@ Current branch build artifact checksums (companion work included; not installed 
 
 | Artifact | SHA-256 |
 | --- | --- |
-| `crates/atmospheric-pumpkin/target/wasm32-wasip2/release/atmospheric_pumpkin.wasm` | `686c43fe5a30a41fee01d87a4af1a679d1fe0fb133a76cafcf86fef490e3d571` |
+| `crates/atmospheric-pumpkin/target/wasm32-wasip3/release/atmospheric_pumpkin.wasm` | `288698746a7e50fe042a0cf97f0e0c8955f7abe451730a0bc1b2de4380f205eb` (0.3.0 build; the 0.2 wasip2 build was `686c43fe…`) |
 | `target/release/atmospheric-bridge` | `abe88df15a50b96217e627461ff21cb230db6b2163003cad6f8034a8a10c31e8` |
 | `fabric/build/libs/atmospheric-horizon-companion-0.1.0.jar` | `a99ed8588cb9ef383f5c2f61ae0af708cebab62576b4a6012148e84bb529e065` |
 
@@ -331,7 +331,7 @@ Pumpkin calls itself pre-release and its docs say the plugin API "may change at 
 | `pumpkin-ARM64-macOS` SHA-256 | `b9fc3db0dfd41867c60abedc901539ec08da54454d2e8550fbd8e43a1c3447e1` (plan pin) |
 | `pumpkin-plugin-api` | Git dependency pinned to commit `eda69440e6369c5f8a05c3f69fc809c40dab93a6` (the `0.2.2+26.3-26.60` tag). Newest crates.io release is `0.2.1+26.3-26.51`, which is WIT v0.1 only |
 | Plugin interface | `pumpkin:plugin@0.2.0` (WIT v0.2) from the pinned commit. The v0.1 interface, which the crates.io 0.2.1 release carries, was validated earlier [validated] |
-| Target | `wasm32-wasip3`, `crate-type = ["cdylib"]`, on the stable toolchain pinned by `crates/atmospheric-pumpkin/rust-toolchain.toml`. The 0.2.2 build used `wasm32-wasip2` on 1.95.0 (see [the 0.3.0 migration](#pumpkin-030-migration)) |
+| Target | `wasm32-wasip3`, `crate-type = ["cdylib"]`, on the Rust 1.100.1 toolchain pinned by `crates/atmospheric-pumpkin/rust-toolchain.toml`. The 0.2.2 build used `wasm32-wasip2` on 1.95.0 (see [the 0.3.0 migration](#pumpkin-030-migration)) |
 | Fabric companion | Minecraft `26.3`, Fabric Loader `0.20.1`, Fabric API `0.167.0+26.3`, Java release `25`, Loom `1.19-SNAPSHOT` [build-validated] |
 | Companion protocol | `atmospheric:play`, envelope version `1`; chunk `<= 28672` bytes, `<= 4096` chunks, message `<= 8 MiB`, assembly TTL `60 s` [build-validated] |
 
@@ -390,9 +390,9 @@ Pumpkin `0.3.0+26.4-26.70` (tag commit `6f6321a`) removed the v0.1 plugin API an
 | Change | Detail |
 | --- | --- |
 | Plugin API pin | `pumpkin-plugin-api` git rev `6f6321a824462476d958f854b29c11bf005e6993` (tag `0.3.0+26.4-26.70`), WIT `pumpkin:plugin@0.2.0` with the async `handle-event` ABI |
-| Target and toolchain | `wasm32-wasip3` on stable, selected by `crates/atmospheric-pumpkin/rust-toolchain.toml`. The root workspace stays on 1.95.0 |
+| Target and toolchain | `wasm32-wasip3` on Rust 1.100.1, selected by `crates/atmospheric-pumpkin/rust-toolchain.toml`. The root workspace stays on 1.95.0 |
 | Transport | Unchanged: HTTP/1.1 over `std::net::TcpStream`. Under `wasm32-wasip3` the component imports `wasi:sockets/types@0.3.0`; the host's p3 linker provides it, and `network.loopback` is enforced by the same socket address check |
-| Event handlers | Only the join gate is blocking. It reads the pre-login event, decides, and writes it back. If the write is refused, the login is admitted and an error is logged; this is the one fail-open path |
+| Event handlers | Only the join gate is blocking. It reads the pre-login event, decides, and writes it back. If the event cannot be read, the gate writes a cancelled refusal instead, so the login is refused. The one remaining fail-open path: if the host refuses the write-back, the login is admitted and an error is logged. A blocking registration should make that impossible; it is not tested on a live server |
 
 Validation on this branch:
 
@@ -405,7 +405,7 @@ Not yet validated: in-world behaviour on 0.3.0 (joins, the gate, chat, commands)
 
 ### B: Pumpkin plugin
 
-The plugin lives in `crates/atmospheric-pumpkin`, excluded from the root workspace, with its own committed lockfile and its own `rust-toolchain.toml` (stable, with the `wasm32-wasip3` target). The root workspace keeps the repository's pinned Rust 1.95.0 toolchain, because 1.95 has no WASI 0.3 target and Pumpkin 0.3.0 hosts only WASI 0.3.
+The plugin lives in `crates/atmospheric-pumpkin`, excluded from the root workspace, with its own committed lockfile and its own `rust-toolchain.toml` (Rust 1.100.1, with the `wasm32-wasip3` target). The root workspace keeps the repository's pinned Rust 1.95.0 toolchain, because 1.95 has no WASI 0.3 target and Pumpkin 0.3.0 hosts only WASI 0.3.
 
 ```bash
 # from the repository root
@@ -524,7 +524,7 @@ Merge A first, then rebase B onto it. Follow `AGENTS.md`: atomic commits, linear
 - [x] Contract test: the plugin's hand-written JSON is exercised against the worker's externally tagged `Command`/`Event` shapes in its host tests.
 - [x] Port the behaviour needed at this stage: fail-closed gate wait, cache, sweep-safe routing, remote-text cleanup, command parsing and per-player routing [validated].
 - [x] Network disclosure: `README.md` (Network use) and `docs/ARCHITECTURE.md` now describe the loopback listener, its token, the socket-only client and its stored config.
-- [x] Add a CI job that builds, lints and tests the plugin for `wasm32-wasip2`. The existing `check` job is unchanged.
+- [x] Add a CI job that builds, lints and tests the plugin for `wasm32-wasip2`. The existing `check` job is unchanged. (Historical: the job now builds `wasm32-wasip3`; see "Pumpkin 0.3.0 migration".)
 - [x] Add release artifacts for the bridge and `.wasm`, with `SHA256SUMS` entries. Existing Horizon artifacts are unchanged.
 - [x] Add the Pumpkin compatibility manifest (`pumpkin-compatibility.json`) and record the exact `26.63` binary checksum.
 - [x] Declare licences in every new manifest; `crates/atmospheric-pumpkin/Cargo.toml` declares `AGPL-3.0-only`, as the bridge and existing workspace crates do.
@@ -551,7 +551,7 @@ Merge A first, then rebase B onto it. Follow `AGENTS.md`: atomic commits, linear
 | Gate bypass through offline-mode or unverified UUIDs | B | Document the requirement and refuse to arm the gate when it cannot be met, if the API allows detecting it |
 | Gate fails open when the bridge is down | B | "Gate required" plugin setting |
 | Server card advertises Horizon's revision | B | Do not publish cards; fix in a separate worker change |
-| Toolchain mismatch (1.95.0 vs Pumpkin's 1.97) | B | Resolved for the plugin: it builds on stable for `wasm32-wasip3`, which Pumpkin 0.3.0 requires. The root workspace stays on 1.95.0 |
+| Toolchain mismatch (1.95.0 vs Pumpkin's 1.97) | B | Resolved for the plugin: it builds on Rust 1.100.1 for `wasm32-wasip3`, which Pumpkin 0.3.0 requires. The root workspace stays on 1.95.0 |
 | Remote OAuth cannot complete | A, B | Document app password, or run login on the host |
 | Companion enables a client to claim another player's session | Worker, plugin | Resolve UUID-to-DID through the identity service only; never trust a client DID; keep bridge token off the client |
 | Chunked companion payloads exhaust the sequential WASM store | Plugin | Enforce 28 KiB chunks, 4096 chunks, 8 MiB messages, 60 s expiry; reassemble and enqueue only, then relay from scheduler tasks |
