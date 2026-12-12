@@ -90,14 +90,24 @@ struct JoinGate;
 
 impl EventHandler<AsyncPlayerPreLoginEvent> for JoinGate {
     async fn handle(&self, _server: Server, event: EventRef<'_, AsyncPlayerPreLoginEvent>) {
-        let Ok(mut data) = event.get() else {
-            // Nothing can be refused without the record, so this login is
-            // admitted. The log line is the only trace of that.
-            log(
-                LogLevel::Error,
-                "atmospheric join gate could not read the pre-login event",
-            );
-            return;
+        // A record that cannot be read is replaced by a refusal, so the login
+        // fails closed. The refusal needs no player fields: it is cancelled
+        // with the offline reason, and the host applies it to this login.
+        let mut data = match event.get() {
+            Ok(data) => data,
+            Err(_) => {
+                log(
+                    LogLevel::Error,
+                    "atmospheric join gate could not read the pre-login event; refusing the login",
+                );
+                AsyncPlayerPreLoginEvent {
+                    player_name: String::new(),
+                    player_uuid: String::new(),
+                    ip_address: String::new(),
+                    kick_message: TextComponent::text(GATE_OFFLINE),
+                    cancelled: true,
+                }
+            }
         };
         decide(&mut data);
         if event.set(data).is_err() {
