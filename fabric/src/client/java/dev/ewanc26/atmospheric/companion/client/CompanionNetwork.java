@@ -19,6 +19,14 @@ public final class CompanionNetwork {
 	public static void register() {
 		PayloadTypeRegistry.clientboundPlay().register(CompanionPayload.TYPE, CompanionPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(CompanionPayload.TYPE, CompanionPayload.CODEC);
+	}
+
+	/**
+	 * Registers the receiver. Fabric rejects receiver registration outside a game
+	 * (26.4 throws "Cannot register receiver while not in game"), so this runs on
+	 * join rather than at client init.
+	 */
+	public static void registerReceiver() {
 		ClientPlayNetworking.registerReceiver(CompanionPayload.TYPE, ServerEventHandler::handle);
 	}
 
