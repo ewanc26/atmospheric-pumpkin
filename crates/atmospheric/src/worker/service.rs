@@ -8,8 +8,8 @@
 
 use crate::weather::intensity::Intensity;
 use crate::{
-    Command, Config, Event, ImagePostTarget, LabelerPlayer, PlayerAspect, PlayerSessionState,
-    SweepPlayer, actions, card, chats,
+    Command, Config, Event, ImagePostTarget, LabelerPlayer, LiveStatusEntry, PlayerAspect,
+    PlayerSessionState, SweepPlayer, actions, card, chats,
     colibri::{self, ChannelRef, StreamEvent},
     error::AtmosphericError,
     graph, identity, interactions, labeler,
@@ -993,6 +993,7 @@ impl Worker {
             Command::JoinGateSweep { players } => {
                 self.join_gate_sweep(players).await;
             }
+            Command::LiveSweep { players } => self.live_sweep(&players).await,
             Command::LabelerPlayerLeft { player_uuid } => {
                 self.labeler_player_left(&player_uuid).await;
             }
@@ -3064,6 +3065,51 @@ impl Worker {
             }
         }
         Ok(kicks)
+    }
+
+    /// Read each online linked player's live status from their own PDS (M69).
+    /// The read is public, so it works logged out. A player whose link or
+    /// record cannot be read is left out of the event, so their membership is
+    /// unchanged. Nothing is emitted when there is nobody to report.
+    async fn live_sweep(&mut self, players: &[SweepPlayer]) {
+        if players.is_empty() {
+            return;
+        }
+        let config = self.load_config().unwrap_or_default();
+        if config.server_api_url.trim().is_empty() {
+            return;
+        }
+        let now = crate::social::triggers::now_unix();
+        let mut entries = Vec::new();
+        for player in players {
+            let Ok(Some(link)) =
+                identity::fetch_link(&self.http, &config.server_api_url, &player.player_uuid).await
+            else {
+                continue;
+            };
+            let Ok((did, pds)) =
+                presence::resolve_player(&self.http, &self.resolver, &link.did).await
+            else {
+                continue;
+            };
+            let Ok(records) = presence::list_records(
+                &self.http,
+                &pds,
+                &did,
+                crate::social::live::LIVE_COLLECTION,
+            )
+            .await
+            else {
+                continue;
+            };
+            entries.push(LiveStatusEntry {
+                player_uuid: player.player_uuid.clone(),
+                live: crate::social::live::is_live(&records, now),
+            });
+        }
+        if !entries.is_empty() {
+            self.emit(Event::LiveStatus { players: entries });
+        }
     }
 
     /// Read the labels the AppView attaches to a subject's view (M12, the
