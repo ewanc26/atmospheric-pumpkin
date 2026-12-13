@@ -38,7 +38,7 @@ The server-only integration worktree was `sesh/pumpkin-integration`. Governance 
 
 - The plugin loads on the pinned live binary and logs only the four permissions above. `/atp status`, `/atp profile bsky.app`, `/atp link`, `/atp colibri status` and operator-only writes reach the worker and return to the requester. Writes are refused while logged out.
 - Bridge auth checks: no token `401`, wrong token `401`, browser `Origin` `403`, wrong `Host` `403`, valid token `200`, `Shutdown` `403`, listener bound to `127.0.0.1` only. The hardening gaps listed in [State of branch A](#state-of-branch-a) are closed in `c42c202`: mandatory token, command denylist, latest-state replay and a 1 s `wait_ms` cap.
-- Join gate: allowed, listed-but-unlinked and linked-but-unlisted players all receive the first-contact “verifying, reconnect shortly” kick; the cached verdict allows or denies on reconnect. Denial text is `You are not on this server's Bluesky whitelist.`; unlinked text contains `Open [link withheld] within 10 minutes to link, then reconnect.`
+- Join gate: allowed, listed-but-unlinked and linked-but-unlisted players all receive the first-contact “checking your join permission … reconnect in a few seconds” kick; the cached verdict allows or denies on reconnect. Denial text is `You are not on this server's Bluesky whitelist.`; unlinked text contains `Open [link withheld] within 10 minutes to link, then reconnect.`
 - Fail closed: with a 10 s delayed proxy, a hung proxy and a dead loopback port, second joins were still refused after about 1.6 s with the verifying message. No join was admitted while the worker was unavailable.
 - Chat mirror: with `chat_mirror=record`, the operator's chat produced one `app.bsky.chat.record` write; another player's chat produced no write. Digest: with `digest_seconds=5`, the operator's action bar received `No new notifications`; it was not broadcast.
 - No stalls: concurrent joins, chat, commands and an advancement ran while the bridge was healthy, delayed 10 s, hung and killed. All 54 `/tps` samples were `20.0`; the worst tick-probe window was `17.84 ms`; zero windows exceeded `100 ms`. The in-world operator's chat and TPS samples kept their normal 3 s / 4 s cadence during the slow-gate checks.
@@ -55,7 +55,7 @@ Current branch build artifact checksums (companion work included; not installed 
 
 | Artifact | SHA-256 |
 | --- | --- |
-| `crates/atmospheric-pumpkin/target/wasm32-wasip3/release/atmospheric_pumpkin.wasm` | `288698746a7e50fe042a0cf97f0e0c8955f7abe451730a0bc1b2de4380f205eb` (0.3.0 build; the 0.2 wasip2 build was `686c43fe…`) |
+| `crates/atmospheric-pumpkin/target/wasm32-wasip3/release/atmospheric_pumpkin.wasm` | `a1abffa1c19c12bcdb4fdcfcb60f08f229388176ca82d46ae3b2d99e28d92ca3` (0.3.0 build; the 0.2 wasip2 build was `686c43fe…`) |
 | `target/release/atmospheric-bridge` | `abe88df15a50b96217e627461ff21cb230db6b2163003cad6f8034a8a10c31e8` |
 | `fabric/build/libs/atmospheric-horizon-companion-0.1.0.jar` | `a99ed8588cb9ef383f5c2f61ae0af708cebab62576b4a6012148e84bb529e065` |
 
