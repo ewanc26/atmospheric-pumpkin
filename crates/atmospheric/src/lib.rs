@@ -321,6 +321,20 @@ pub enum Command {
     /// Check a joining player's linked Bluesky profile for their display name
     /// and pronouns (M45): resolve the UUID through the identity service and
     /// read the profile unauthenticated. Works logged out.
+    /// Set (`name` is `Some`) or reset (`None`) an atpcraft-style name
+    /// override for a player (`field`: `display`, `profile` or `all`). The
+    /// override is stored locally and never written to the player's PDS.
+    NameOverride {
+        player_uuid: String,
+        player_name: String,
+        field: String,
+        name: Option<String>,
+    },
+    /// Read a player's name overrides and Bluesky handle (`/atpcraft name info`).
+    NameInfo {
+        player_uuid: String,
+        player_name: String,
+    },
     CheckPlayerProfile {
         player_uuid: String,
         player_name: String,
@@ -606,6 +620,29 @@ pub enum Event {
         player_uuid: String,
         player_name: String,
         nickname: String,
+        /// The chat display-name override (`/atpcraft name display`), when set.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        display_name: Option<String>,
+        /// The tab-list name override (`/atpcraft name profile`), when set.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab_name: Option<String>,
+    },
+    /// The result of a name override: the field, the name now set (`None`
+    /// after a reset), or the reason it was refused.
+    NameOverride {
+        player_uuid: String,
+        player_name: String,
+        field: String,
+        name: Option<String>,
+        error: Option<String>,
+    },
+    /// The name overrides and Bluesky handle for a player.
+    NameInfo {
+        player_uuid: String,
+        player_name: String,
+        display: Option<String>,
+        profile: Option<String>,
+        handle: Option<String>,
     },
     /// The labels found on a subject (M12, labeler read side): the subject
     /// (AT-URI or DID), where the labels came from (`via`: the AppView URL or
@@ -1442,6 +1479,8 @@ mod tests {
                 player_uuid: "00000000-0000-4000-8000-000000000001".into(),
                 player_name: "Alex".into(),
                 nickname: "Alice (they/them)".into(),
+                display_name: None,
+                tab_name: None,
             },
             Event::Labels {
                 subject: "s".into(),

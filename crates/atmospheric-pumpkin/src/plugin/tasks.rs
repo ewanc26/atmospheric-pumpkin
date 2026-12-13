@@ -404,8 +404,10 @@ fn live_team_settings() -> pumpkin_plugin_api::wit::pumpkin::plugin::scoreboard:
         .build()
 }
 
-/// Apply the worker's composed nickname to the matching online player. The
-/// event carries a canonical UUID, so a rename cannot hit a different player.
+/// Apply the player's display and tab-list names. An `/atpcraft name` override
+/// wins over the composed Bluesky nickname; with neither set (after a reset),
+/// the Minecraft name is restored. The event carries a canonical UUID, so a
+/// rename cannot hit a different player.
 fn apply_player_profile(event: &Value, server: &Server) {
     let Some(uuid_text) = field_str(event, "PlayerProfile", "player_uuid") else {
         return;
@@ -413,18 +415,23 @@ fn apply_player_profile(event: &Value, server: &Server) {
     let Some(name) = field_str(event, "PlayerProfile", "player_name") else {
         return;
     };
-    let Some(nickname) = field_str(event, "PlayerProfile", "nickname") else {
-        return;
-    };
-    if nickname == name || nickname.is_empty() {
-        return;
-    }
     let Some(id) = uuid::parse(uuid_text) else {
         return;
     };
-    if let Some(player) = server.get_player_by_uuid(id) {
-        player.set_display_name(TextComponent::text(nickname));
-        player.set_tab_list_name(Some(TextComponent::text(nickname)));
+    let Some(player) = server.get_player_by_uuid(id) else {
+        return;
+    };
+    let nickname = field_str(event, "PlayerProfile", "nickname")
+        .filter(|nickname| !nickname.is_empty() && *nickname != name);
+    let display_override =
+        field_str(event, "PlayerProfile", "display_name").filter(|value| !value.is_empty());
+    let tab_override =
+        field_str(event, "PlayerProfile", "tab_name").filter(|value| !value.is_empty());
+    let display = display_override.or(nickname).unwrap_or(name);
+    player.set_display_name(TextComponent::text(display));
+    match tab_override.or(nickname) {
+        Some(tab) => player.set_tab_list_name(Some(TextComponent::text(tab))),
+        None => player.set_tab_list_name(None),
     }
 }
 

@@ -74,6 +74,19 @@ pub enum Request {
         player_uuid: String,
         player_name: String,
     },
+    /// `/atpcraft name` set or reset: `field` is `display`, `profile` or `all`;
+    /// `name` is `None` for a reset.
+    NameOverride {
+        player_uuid: String,
+        player_name: String,
+        field: String,
+        name: Option<String>,
+    },
+    /// `/atpcraft name info`.
+    NameInfo {
+        player_uuid: String,
+        player_name: String,
+    },
     JoinGateSweep {
         players: Vec<SweepPlayer>,
     },
@@ -187,6 +200,30 @@ impl Request {
             } => serde_json::json!({
                 "JoinGateCheck": {
                     "request_id": request_id,
+                    "player_uuid": player_uuid,
+                    "player_name": player_name,
+                }
+            })
+            .to_string(),
+            Self::NameOverride {
+                player_uuid,
+                player_name,
+                field,
+                name,
+            } => serde_json::json!({
+                "NameOverride": {
+                    "player_uuid": player_uuid,
+                    "player_name": player_name,
+                    "field": field,
+                    "name": name,
+                }
+            })
+            .to_string(),
+            Self::NameInfo {
+                player_uuid,
+                player_name,
+            } => serde_json::json!({
+                "NameInfo": {
                     "player_uuid": player_uuid,
                     "player_name": player_name,
                 }
@@ -351,6 +388,8 @@ impl Request {
             | Self::ColibriReconnect
             | Self::ColibriStop => Some("Colibri"),
             Self::JoinGateCheck { .. } => Some("JoinGateDecision"),
+            Self::NameOverride { .. } => Some("NameOverride"),
+            Self::NameInfo { .. } => Some("NameInfo"),
             Self::CheckPlayerProfile { .. }
             | Self::JoinGateSweep { .. }
             | Self::LiveSweep { .. }
@@ -386,6 +425,9 @@ impl Request {
         }
         match self {
             Self::Link { player_uuid, .. } | Self::SkinUpload { player_uuid, .. } => {
+                field_str(event, expected, "player_uuid") == Some(player_uuid.as_str())
+            }
+            Self::NameOverride { player_uuid, .. } | Self::NameInfo { player_uuid, .. } => {
                 field_str(event, expected, "player_uuid") == Some(player_uuid.as_str())
             }
             Self::JoinGateCheck { request_id, .. } => {
@@ -601,6 +643,8 @@ impl Request {
                 "Upload your skin here: {}",
                 field_str(event, "SkinUploadLink", "url").unwrap_or_default()
             ),
+            Self::NameOverride { .. } => name_override_text(event),
+            Self::NameInfo { .. } => name_info_text(event),
             Self::Notice(_) | Self::PostChatAuto(_) => String::new(),
             Self::ColibriStatus
             | Self::ColibriStart
@@ -678,6 +722,9 @@ impl Request {
 
     /// The permission node required to use this request, if any.
     pub fn permission(&self) -> Option<&'static str> {
+        if matches!(self, Self::NameOverride { .. } | Self::NameInfo { .. }) {
+            return Some(metadata::NODE_NAME_ADMIN);
+        }
         if matches!(self, Self::Notifications | Self::Refresh) {
             Some(metadata::NODE_NOTIFICATIONS)
         } else if self.is_write() {
@@ -686,6 +733,42 @@ impl Request {
             None
         }
     }
+}
+
+/// atpcraft's replies to `/atpcraft name` set and reset, with its exact wording.
+fn name_override_text(event: &Value) -> String {
+    if let Some(error) = field_str(event, "NameOverride", "error") {
+        return error.to_string();
+    }
+    let player = field_str(event, "NameOverride", "player_name").unwrap_or_default();
+    let name = field_str(event, "NameOverride", "name");
+    let field = field_str(event, "NameOverride", "field").unwrap_or_default();
+    match (field, name) {
+        ("display", Some(name)) => format!("§aUpdated display name for {player} to: {name}"),
+        ("display", None) => format!("§aReset display name for {player} to Bluesky default"),
+        ("profile", Some(name)) => {
+            format!("§aUpdated profile name for {player} to: {name} (will persist after relog)")
+        }
+        ("profile", None) => format!(
+            "§aReset profile name for {player} to: {player} (will use Bluesky name after relog)"
+        ),
+        ("all", Some(name)) => {
+            format!("§aUpdated all names for {player} to: {name} (will persist after relog)")
+        }
+        _ => format!("§aReset all names for {player} (will use Bluesky name after relog)"),
+    }
+}
+
+/// `/atpcraft name info` as one chat line.
+fn name_info_text(event: &Value) -> String {
+    let player = field_str(event, "NameInfo", "player_name").unwrap_or_default();
+    let shown = |key: &str| field_str(event, "NameInfo", key).unwrap_or("none");
+    format!(
+        "§7Name info for §b{player}§7: display override §b{}§7, profile override §b{}§7, Bluesky handle §b{}",
+        shown("display"),
+        shown("profile"),
+        shown("handle")
+    )
 }
 
 fn value_text(value: Option<&Value>) -> Option<String> {
@@ -1063,6 +1146,64 @@ mod tests {
             "request_id":7,"player_uuid":"uuid-b","message":"nope"
         }});
         assert!(!request.matches(&wrong));
+    }
+
+    #[test]
+    fn name_requests_match_the_worker_and_reply_with_atpcraft_text() {
+        let uuid = "00000000-0000-4000-8000-000000000001";
+        let set = Request::NameOverride {
+            player_uuid: uuid.into(),
+            player_name: "Alex".into(),
+            field: "display".into(),
+            name: Some("Chat".into()),
+        };
+        let wire: Value = serde_json::from_str(&set.command()).unwrap();
+        assert_eq!(
+            wire,
+            serde_json::to_value(atmospheric::Command::NameOverride {
+                player_uuid: uuid.into(),
+                player_name: "Alex".into(),
+                field: "display".into(),
+                name: Some("Chat".into()),
+            })
+            .unwrap()
+        );
+        assert_eq!(set.expects(), Some("NameOverride"));
+        assert_eq!(set.permission(), Some(metadata::NODE_NAME_ADMIN));
+        assert!(set.matches(
+            &json!({"NameOverride":{"player_uuid":uuid,"field":"display","name":"Chat"}})
+        ));
+        assert!(!set.matches(&json!({"NameOverride":{"player_uuid":"other"}})));
+
+        let event = json!({"NameOverride":{"player_name":"Alex","field":"display","name":"Chat","error":null}});
+        assert_eq!(
+            name_override_text(&event),
+            "§aUpdated display name for Alex to: Chat"
+        );
+        let reset = json!({"NameOverride":{"player_name":"Alex","field":"profile","name":null,"error":null}});
+        assert_eq!(
+            name_override_text(&reset),
+            "§aReset profile name for Alex to: Alex (will use Bluesky name after relog)"
+        );
+        let refused =
+            json!({"NameOverride":{"error":"§cPlayer does not have an active Bluesky session"}});
+        assert_eq!(
+            name_override_text(&refused),
+            "§cPlayer does not have an active Bluesky session"
+        );
+
+        let info = Request::NameInfo {
+            player_uuid: uuid.into(),
+            player_name: "Alex".into(),
+        };
+        assert_eq!(info.expects(), Some("NameInfo"));
+        let shown = name_info_text(
+            &json!({"NameInfo":{"player_name":"Alex","display":null,"profile":"Tab","handle":"alex.test"}}),
+        );
+        assert_eq!(
+            shown,
+            "§7Name info for §bAlex§7: display override §bnone§7, profile override §bTab§7, Bluesky handle §balex.test"
+        );
     }
 
     #[test]
