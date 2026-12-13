@@ -19,6 +19,7 @@ mod operator;
 mod pairing;
 mod skin;
 
+use crate::store::session::SessionStore;
 use crate::{
     browser::BrowserLinks,
     continuity::Continuity,
@@ -35,7 +36,7 @@ use axum::{
     Router,
     extract::DefaultBodyLimit,
     http::{HeaderMap, HeaderName, Method, header},
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use std::sync::Arc;
 use tower_http::cors::{Any, CorsLayer};
@@ -46,6 +47,9 @@ const LINK_PAGE_LIMIT: usize = 2 * 1024 * 1024;
 /// with browser linking disabled, exactly as before M39.
 #[derive(Clone, Debug, Default)]
 pub struct ServerConfig {
+    /// The sealed session store (M70). `None` keeps browser logins
+    /// non-resumable, which tests use.
+    pub sessions: Option<SessionStore>,
     /// Bearer token for admin writes and operator pairing creation.
     pub admin_token: Option<String>,
     /// Bearer token the game server uses to create browser links.
@@ -91,6 +95,7 @@ pub struct AppState {
     operator: Option<Operator>,
     continuity: Option<Continuity>,
     ledger: Option<DecisionLedger>,
+    sessions: Option<SessionStore>,
 }
 
 impl AppState {
@@ -127,6 +132,7 @@ impl AppState {
             operator: config.operator,
             continuity: config.continuity,
             ledger: config.ledger,
+            sessions: config.sessions,
         }
     }
 
@@ -353,6 +359,10 @@ pub fn app(store: LinkStore, config: ServerConfig) -> Router {
             post(browser::create_browser_pairing),
         )
         .route("/v1/browser/skins", post(skin::create_skin_upload))
+        .route(
+            "/v1/sessions/{player_uuid}",
+            delete(browser::delete_session),
+        )
         .route("/oauth-client-metadata.json", get(browser::client_metadata))
         .route("/lexicons", get(lexicon::index))
         .route("/lexicons/{file}", get(lexicon::document))

@@ -5,7 +5,7 @@ use crate::{
         BrowserPairingInput, BrowserPairingResponse, LinkInput, normalize_player_name,
         normalize_uuid, pairing_ttl, unix_now,
     },
-    oauth::{self, Identity},
+    oauth,
     page::{browser_page, html_escape},
 };
 use axum::{
@@ -35,6 +35,25 @@ pub(super) async fn create_browser_pairing(
         expires_at,
     };
     Ok((StatusCode::CREATED, Json(response)))
+}
+
+/// Delete the stored session for a linked player (M70). The game server calls
+/// this with its link token, the same credential that creates browser links.
+/// Only the local copy is removed; the refresh token stays valid on the PDS
+/// until it expires there.
+pub(super) async fn delete_session(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(player_uuid): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    state.authorize_link(&headers)?;
+    let player_uuid = normalize_uuid(&player_uuid)?;
+    let sessions = state.sessions.as_ref().ok_or(ApiError::BrowserDisabled)?;
+    let deleted = match state.store.link(&player_uuid).await? {
+        Some(link) => sessions.delete(&link.did).await?,
+        None => false,
+    };
+    Ok(Json(serde_json::json!({ "deleted": deleted })))
 }
 
 pub(super) async fn client_metadata(
@@ -169,8 +188,11 @@ pub(super) async fn link_callback(
             "The server has no public URL configured.",
         );
     };
-    let identity: Identity = match client.finish(&pending, code, query.iss.as_deref()).await {
-        Ok(identity) => identity,
+    let session = match client
+        .finish_session(&pending, code, query.iss.as_deref())
+        .await
+    {
+        Ok(session) => session,
         Err(error) => {
             eprintln!("atmospheric-server: browser OAuth callback failed: {error}");
             return browser_page(
@@ -187,10 +209,23 @@ pub(super) async fn link_callback(
             "This link expired before sign-in finished. Ask the server for a new one in game.",
         );
     };
+    // Keep the login before the link is saved, so a failed save never leaves a
+    // link whose session was lost. A login without a refresh token links
+    // normally but cannot be resumed later.
+    if let (Some(sessions), Some(stored)) = (state.sessions.as_ref(), session.stored())
+        && let Err(error) = sessions.put(stored).await
+    {
+        eprintln!("atmospheric-server: could not store browser session: {error}");
+        return browser_page(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not save the link",
+            "The identity service could not keep this sign-in. Ask the server operator to check its data directory.",
+        );
+    }
     let input = LinkInput {
         player_name: link.player_name,
-        did: identity.did,
-        handle: Some(identity.handle),
+        did: session.did,
+        handle: Some(session.handle),
     };
     match state
         .store

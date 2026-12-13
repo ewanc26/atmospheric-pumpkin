@@ -42,6 +42,7 @@ fn temp_path(tag: &str) -> PathBuf {
 
 fn config(continuity: Option<Continuity>) -> ServerConfig {
     ServerConfig {
+        sessions: None,
         admin_token: Some(ADMIN_TOKEN.into()),
         link_token: Some(LINK_TOKEN.into()),
         public_url: Some("https://links.example".into()),

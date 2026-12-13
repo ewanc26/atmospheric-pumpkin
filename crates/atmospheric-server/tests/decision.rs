@@ -76,6 +76,7 @@ async fn request(
 
 fn config(ledger: Option<DecisionLedger>) -> ServerConfig {
     ServerConfig {
+        sessions: None,
         admin_token: Some(ADMIN_TOKEN.into()),
         link_token: Some(LINK_TOKEN.into()),
         public_url: Some("https://links.example".into()),

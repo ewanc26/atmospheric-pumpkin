@@ -22,6 +22,7 @@ const LINK_TOKEN: &str = "test-link-token";
 
 fn config() -> ServerConfig {
     ServerConfig {
+        sessions: None,
         admin_token: Some(TOKEN.into()),
         link_token: Some(LINK_TOKEN.into()),
         public_url: Some("https://links.example".into()),
