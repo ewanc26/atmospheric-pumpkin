@@ -11,6 +11,8 @@ public final class AtmosphericHorizonCompanion implements ClientModInitializer {
 		CompanionHud.register();
 		CompanionKeys.register();
 
+		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> CompanionNetwork.registerReceiver());
+
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			CompanionNetwork.resetReassembly();
 			CompanionState.clearSession();
