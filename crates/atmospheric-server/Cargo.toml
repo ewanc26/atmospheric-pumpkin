@@ -18,6 +18,9 @@ base64 = "0.23"
 # labeler's #atproto_label key. RustCrypto, MIT OR Apache-2.0.
 k256 = { version = "0.14", default-features = false, features = ["arithmetic", "ecdsa", "std", "getrandom"] }
 bs58 = "0.5"
+# Sealed player sessions (M70): AES-256-GCM over the stored refresh token and
+# DPoP key. RustCrypto, MIT OR Apache-2.0.
+aes-gcm = "0.10"
 # queryLabels array parameters (repeated keys and comma-separated values).
 form_urlencoded = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }

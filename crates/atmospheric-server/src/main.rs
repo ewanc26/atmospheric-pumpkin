@@ -5,7 +5,7 @@ use atmospheric_server::{
     labeler::Labeler,
     operator::{DEFAULT_GRANT_TTL_SECS, GrantScope, Operator, OperatorSettings, public_verify},
     skin::SkinSigner,
-    store::{LinkStore, default_links_path},
+    store::{LinkStore, default_links_path, session::SessionStore},
 };
 use std::{
     env,
@@ -108,7 +108,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         env!("CARGO_PKG_VERSION"),
         links_path.display()
     );
+    let sessions = Some(SessionStore::open(&data_dir)?);
     let config = ServerConfig {
+        sessions,
         admin_token,
         link_token,
         public_url,

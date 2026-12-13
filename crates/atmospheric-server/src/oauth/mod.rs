@@ -17,4 +17,4 @@ pub use client::{Identity, OAuthClient, PendingAuthorization, SCOPE, Started, cl
 pub use dpop::DpopKey;
 pub(crate) use encoding::random_token;
 pub use resolver::Resolver;
-pub use session::OAuthSession;
+pub use session::{OAuthSession, StoredSession};

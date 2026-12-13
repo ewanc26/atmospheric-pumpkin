@@ -68,6 +68,7 @@ fn mismatched_verifier() -> VerifyFn {
 
 fn config(operator: Option<Operator>) -> ServerConfig {
     ServerConfig {
+        sessions: None,
         admin_token: Some(ADMIN_TOKEN.into()),
         link_token: None,
         public_url: None,

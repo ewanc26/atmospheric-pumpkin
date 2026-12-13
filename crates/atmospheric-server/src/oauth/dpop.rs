@@ -13,6 +13,19 @@ pub struct DpopKey {
 }
 
 impl DpopKey {
+    /// The 32-byte P-256 secret scalar. Only the sealed session store may hold
+    /// this; it is what lets a stored refresh token keep its DPoP binding.
+    pub fn to_secret_bytes(&self) -> Vec<u8> {
+        self.secret.to_bytes().to_vec()
+    }
+
+    /// Restore a key from [`DpopKey::to_secret_bytes`].
+    pub fn from_secret_bytes(bytes: &[u8]) -> Result<Self, String> {
+        p256::SecretKey::from_slice(bytes)
+            .map(|secret| Self { secret })
+            .map_err(|error| error.to_string())
+    }
+
     pub fn generate() -> Self {
         use getrandom::{SysRng, rand_core::UnwrapErr};
         use p256::elliptic_curve::common::Generate;

@@ -45,6 +45,7 @@ const CID: &str = "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy";
 
 fn config(resolver: Option<Resolver>, signer: Option<SkinSigner>) -> ServerConfig {
     ServerConfig {
+        sessions: None,
         admin_token: Some(ADMIN_TOKEN.into()),
         link_token: Some(LINK_TOKEN.into()),
         public_url: Some("https://links.example".into()),

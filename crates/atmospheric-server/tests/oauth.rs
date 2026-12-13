@@ -48,7 +48,15 @@ fn temp_path() -> PathBuf {
 }
 
 fn config(resolver: Resolver) -> ServerConfig {
+    config_with_sessions(resolver, None)
+}
+
+fn config_with_sessions(
+    resolver: Resolver,
+    sessions: Option<atmospheric_server::store::session::SessionStore>,
+) -> ServerConfig {
     ServerConfig {
+        sessions,
         admin_token: Some("test-admin".into()),
         link_token: Some(LINK_TOKEN.into()),
         public_url: Some("https://links.example".into()),
@@ -210,6 +218,18 @@ fn start_stub() -> (String, Arc<Mutex<Captured>>) {
                             )
                         }
                     }
+                    ("POST", "/token")
+                        if form_value(&body, "grant_type").as_deref() == Some("refresh_token")
+                            && form_value(&body, "refresh_token").as_deref()
+                                == Some("test-refresh") =>
+                    {
+                        seen.lock().unwrap().token_form = Some(body.clone());
+                        (
+                            "200 OK",
+                            r#"{"access_token":"test-access-2","token_type":"DPoP","sub":"did:plc:e2e","scope":"atproto transition:generic","refresh_token":"test-refresh-2"}"#
+                                .to_string(),
+                        )
+                    }
                     ("POST", "/token") => {
                         let par = seen.lock().unwrap().par_form.clone().unwrap_or_default();
                         let expected = form_value(&par, "code_challenge");
@@ -224,7 +244,7 @@ fn start_stub() -> (String, Arc<Mutex<Captured>>) {
                             seen.lock().unwrap().token_form = Some(body.clone());
                             (
                                 "200 OK",
-                                r#"{"access_token":"test-access","token_type":"DPoP","sub":"did:plc:e2e","scope":"atproto transition:generic"}"#
+                                r#"{"access_token":"test-access","token_type":"DPoP","sub":"did:plc:e2e","scope":"atproto transition:generic","refresh_token":"test-refresh"}"#
                                     .to_string(),
                             )
                         } else {
@@ -375,6 +395,109 @@ async fn browser_link_completes_oauth_and_saves_the_link() {
 
     let (status, _) = request(&router, "GET", &callback, None, "").await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "state is single-use");
+
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+/// M70: a completed sign-in keeps a resumable session, the session resumes
+/// through a refresh-token grant that rotates the token, and the game server's
+/// delete removes it.
+#[tokio::test]
+async fn browser_sign_in_keeps_a_session_that_resumes_and_deletes() {
+    use atmospheric_server::{oauth::OAuthClient, store::session::SessionStore};
+    let (stub_url, captured) = start_stub();
+    let path = temp_path();
+    let store = LinkStore::open(&path).unwrap();
+    let session_dir = path.parent().unwrap().join("sessions");
+    let sessions = SessionStore::open(&session_dir).unwrap();
+    let router = app(
+        store,
+        config_with_sessions(
+            Resolver {
+                handle_service: stub_url.clone(),
+                plc_directory: stub_url.clone(),
+            },
+            Some(sessions.clone()),
+        ),
+    );
+
+    let (status, body) = json_request(
+        &router,
+        "POST",
+        "/v1/browser/pairings",
+        LINK_TOKEN,
+        serde_json::json!({ "player_uuid": UUID, "player_name": "Alex" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let link_path = body["url"]
+        .as_str()
+        .unwrap()
+        .trim_start_matches("https://links.example")
+        .to_string();
+    let (status, _) = request(
+        &router,
+        "POST",
+        &link_path,
+        Some("application/x-www-form-urlencoded"),
+        "handle=stub.test",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let par = captured.lock().unwrap().par_form.clone().expect("PAR");
+    let state = form_value(&par, "state").expect("state");
+    let callback = format!(
+        "/link/callback?code=test-code&state={}&iss={}",
+        url_encode(&state),
+        url_encode(&stub_url)
+    );
+    let (status, page) = request(&router, "GET", &callback, None, "").await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+
+    // The sign-in is stored, with its refresh token and DPoP key sealed.
+    let stored = sessions
+        .get("did:plc:e2e")
+        .await
+        .unwrap()
+        .expect("the sign-in kept a session");
+    assert_eq!(stored.refresh_token, "test-refresh");
+    assert_eq!(stored.handle, "stub.test");
+
+    // Resuming exchanges the refresh token and rotates it.
+    let client = OAuthClient::new(
+        "https://links.example",
+        Resolver {
+            handle_service: stub_url.clone(),
+            plc_directory: stub_url.clone(),
+        },
+    );
+    let resumed = client.resume(&stored).await.expect("resume");
+    assert_eq!(resumed.did, "did:plc:e2e");
+    let rotated = resumed.stored().expect("a rotated session can be kept");
+    assert_eq!(rotated.refresh_token, "test-refresh-2");
+    sessions.put(rotated).await.unwrap();
+
+    // The game server deletes it with its link token; a second delete finds nothing.
+    let (status, body) = json_request(
+        &router,
+        "DELETE",
+        &format!("/v1/sessions/{UUID}"),
+        LINK_TOKEN,
+        serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["deleted"], true);
+    assert_eq!(sessions.get("did:plc:e2e").await.unwrap(), None);
+    let (_, body) = json_request(
+        &router,
+        "DELETE",
+        &format!("/v1/sessions/{UUID}"),
+        LINK_TOKEN,
+        serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(body["deleted"], false);
 
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }

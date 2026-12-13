@@ -2230,6 +2230,17 @@ putRecord bodies (update and clear), `validate: true`, and that the avatar and
 The real-PDS check updated `pronouns` on the test account, verified the stored
 record, and restored the original value.
 
+### M70: sealed player sessions in the identity sidecar
+
+Until M70, a browser sign-in kept only the DID and handle, and the access token and DPoP key lived for the callback alone. Per-player writes (`/bluesky`, `/skin`) need the player's own session to outlive that callback, so the sidecar now keeps it, encrypted.
+
+- `OAuthClient::finish_session` keeps the `refresh_token` from the token exchange, with the token endpoint and client ID, so `OAuthSession::stored()` can produce a `StoredSession`. A sign-in without a refresh token returns `None` and is not resumable.
+- `OAuthClient::resume` exchanges the stored refresh token under the stored DPoP key (`grant_type=refresh_token`). It checks that the returned `sub` matches the stored DID and keeps the rotated refresh token.
+- `store/session.rs` seals each session with AES-256-GCM. The nonce is random per write, and the DID is the associated data. Files are written to a temporary name and renamed, with owner-only permissions. The key is `<data>/session.key`, created once with `create_new` and mode 0600.
+- `/link/callback` stores the session before it saves the link. A failed store shows an error page and saves no link, so a link never exists without its session when a session was offered.
+- `DELETE /v1/sessions/{player_uuid}` (link token) removes the stored session for that player's linked DID and reports whether one existed. It does not revoke the refresh token at the PDS; that is a follow-up.
+- Tests: the store round-trips, refuses a file moved to another DID, rejects tampering, deletes cleanly, keeps key and session files owner-only, and never prints the key in debug output. An end-to-end test signs in through the stub, resumes with a rotated refresh token, and deletes the session.
+
 ### M64: browser skin upload and signed publishing
 
 Issue #113 has two halves. The in-game half is blocked: the pinned Horizon

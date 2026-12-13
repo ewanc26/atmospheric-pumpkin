@@ -7,6 +7,7 @@
 
 mod file;
 mod link;
+pub mod session;
 
 pub use file::default_links_path;
 pub use link::LinkStore;

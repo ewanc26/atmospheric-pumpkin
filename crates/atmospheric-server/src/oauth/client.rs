@@ -2,8 +2,11 @@ use super::{
     dpop::DpopKey,
     encoding::{normalize_base, pkce_challenge, random_token, url_encode},
     resolver::Resolver,
-    session::OAuthSession,
+    session::{Grant, OAuthSession, StoredSession},
 };
+
+use base64::Engine as _;
+use serde_json::Value;
 
 pub const SCOPE: &str = "atproto transition:generic";
 
@@ -190,6 +193,15 @@ impl OAuthClient {
             .and_then(|value| value.as_str())
             .filter(|token| !token.is_empty())
             .ok_or_else(|| "the authorization server returned no access token".to_string())?;
+        let grant = response
+            .get("refresh_token")
+            .and_then(|value| value.as_str())
+            .filter(|token| !token.is_empty())
+            .map(|refresh_token| Grant {
+                token_endpoint: pending.token_endpoint.clone(),
+                client_id: self.client_id.clone(),
+                refresh_token: refresh_token.to_string(),
+            });
         Ok(OAuthSession::new(
             did.to_string(),
             pending.handle.clone(),
@@ -197,6 +209,57 @@ impl OAuthClient {
             access_token.to_string(),
             pending.key.clone(),
             self.http.clone(),
+            grant,
+        ))
+    }
+
+    /// Resume a stored login (M70): exchange its refresh token for a new access
+    /// token under the same DPoP key. The rotated refresh token replaces the old
+    /// one in the returned session, so the caller must store that session.
+    pub async fn resume(&self, stored: &StoredSession) -> Result<OAuthSession, String> {
+        let secret = base64::engine::general_purpose::STANDARD
+            .decode(&stored.dpop_secret)
+            .map_err(|error| error.to_string())?;
+        let key = DpopKey::from_secret_bytes(&secret)?;
+        let form = vec![
+            ("grant_type".to_string(), "refresh_token".to_string()),
+            ("refresh_token".to_string(), stored.refresh_token.clone()),
+            ("client_id".to_string(), stored.client_id.clone()),
+        ];
+        let (response, _) = self
+            .post_form(&stored.token_endpoint, &form, &key, None)
+            .await
+            .map_err(|error| format!("token refresh failed: {error}"))?;
+        if response.get("token_type").and_then(Value::as_str) != Some("DPoP") {
+            return Err("the authorization server did not return a DPoP token".into());
+        }
+        if response.get("sub").and_then(Value::as_str) != Some(stored.did.as_str()) {
+            return Err("the refreshed account does not match the stored session".into());
+        }
+        let access_token = response
+            .get("access_token")
+            .and_then(Value::as_str)
+            .filter(|token| !token.is_empty())
+            .ok_or_else(|| "the authorization server returned no access token".to_string())?;
+        // Atproto rotates refresh tokens. Keep the new one when it is returned.
+        let refresh_token = response
+            .get("refresh_token")
+            .and_then(Value::as_str)
+            .filter(|token| !token.is_empty())
+            .unwrap_or(&stored.refresh_token)
+            .to_string();
+        Ok(OAuthSession::new(
+            stored.did.clone(),
+            stored.handle.clone(),
+            stored.pds.clone(),
+            access_token.to_string(),
+            key,
+            self.http.clone(),
+            Some(Grant {
+                token_endpoint: stored.token_endpoint.clone(),
+                client_id: stored.client_id.clone(),
+                refresh_token,
+            }),
         ))
     }
 
