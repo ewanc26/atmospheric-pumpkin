@@ -480,6 +480,11 @@ pub enum Command {
         player_uuid: String,
         player_name: String,
     },
+    /// The chat `/bluesky status` read: the player's linked account and session.
+    BlueskyStatus {
+        player_uuid: String,
+        player_name: String,
+    },
     /// Log out and forget one player's persisted session.
     PlayerSessionLogout {
         request_id: u64,
@@ -830,6 +835,12 @@ pub enum Event {
     /// One player's session state, correlated with their status request.
     PlayerSessionStatus {
         request_id: u64,
+        player_uuid: String,
+        player_name: String,
+        state: PlayerSessionState,
+    },
+    /// The answer to `Command::BlueskyStatus`, with the same state the companion sees.
+    BlueskyStatus {
         player_uuid: String,
         player_name: String,
         state: PlayerSessionState,

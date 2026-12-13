@@ -420,14 +420,18 @@ impl Runtime {
 
 /// Send one chat line to a command sender.
 pub fn tell(sender: &CommandSender, text: impl AsRef<str>) {
-    sender.send_system_message(TextComponent::text(text.as_ref()));
+    for line in text.as_ref().split('\n') {
+        sender.send_system_message(TextComponent::from_legacy_string(line));
+    }
 }
 
 /// Send a deferred result to the player who issued the request, if still
 /// online. Capability URLs travel by this path only, never through the log.
 pub fn tell_player(server: &Server, target: &str, text: impl AsRef<str>) {
     if let Some(player) = server.get_player_by_name(target) {
-        player.send_system_message(TextComponent::text(text.as_ref()), false);
+        for line in text.as_ref().split('\n') {
+            player.send_system_message(TextComponent::from_legacy_string(line), false);
+        }
     }
 }
 

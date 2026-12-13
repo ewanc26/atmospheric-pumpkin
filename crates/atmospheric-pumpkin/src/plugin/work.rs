@@ -49,6 +49,11 @@ pub enum Request {
         player_uuid: String,
         player_name: String,
     },
+    /// `/bluesky status`: the chat read of the player's link and session.
+    BlueskyStatus {
+        player_uuid: String,
+        player_name: String,
+    },
     SkinUpload {
         player_uuid: String,
         player_name: String,
@@ -168,6 +173,14 @@ impl Request {
                     .to_string()
             }
             Self::Notifications => unit_command("RefreshNotifications"),
+            Self::BlueskyStatus {
+                player_uuid,
+                player_name,
+            } => command2(
+                "BlueskyStatus",
+                ("player_uuid", player_uuid),
+                ("player_name", player_name),
+            ),
             Self::Link {
                 player_uuid,
                 player_name,
@@ -382,6 +395,7 @@ impl Request {
             Self::Profile(_) => Some("Profile"),
             Self::Post(_) | Self::Chat(_) => Some("Posted"),
             Self::Link { .. } => Some("BrowserLink"),
+            Self::BlueskyStatus { .. } => Some("BlueskyStatus"),
             Self::SkinUpload { .. } => Some("SkinUploadLink"),
             Self::ColibriStatus
             | Self::ColibriStart
@@ -424,7 +438,9 @@ impl Request {
             return false;
         }
         match self {
-            Self::Link { player_uuid, .. } | Self::SkinUpload { player_uuid, .. } => {
+            Self::Link { player_uuid, .. }
+            | Self::SkinUpload { player_uuid, .. }
+            | Self::BlueskyStatus { player_uuid, .. } => {
                 field_str(event, expected, "player_uuid") == Some(player_uuid.as_str())
             }
             Self::NameOverride { player_uuid, .. } | Self::NameInfo { player_uuid, .. } => {
@@ -635,6 +651,7 @@ impl Request {
                 "Posted: {}",
                 field_str(event, "Posted", "uri").unwrap_or("ok")
             ),
+            Self::BlueskyStatus { .. } => bluesky_status_text(event),
             Self::Link { .. } => format!(
                 "Link your ATProto account: {}",
                 field_str(event, "BrowserLink", "url").unwrap_or_default()
@@ -769,6 +786,39 @@ fn name_info_text(event: &Value) -> String {
         shown("profile"),
         shown("handle")
     )
+}
+
+/// `/bluesky status` as atpcraft lays it out, minus the PDS-sync and last-push
+/// lines, which this build does not track.
+fn bluesky_status_text(event: &Value) -> String {
+    let state = field(event, "BlueskyStatus", "state").unwrap_or(&Value::Null);
+    let mut lines = vec!["§b§l═══ Bluesky Status ═══".to_string()];
+    if let Some(login) = state.get("LoggedIn") {
+        let handle = login
+            .get("handle")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let did = login.get("did").and_then(Value::as_str).unwrap_or_default();
+        lines.push(format!("§7Account: §b@{handle}"));
+        lines.push(format!("§7DID: §f{did}"));
+        lines.push("§7Session: §aSigned in".to_string());
+    } else if let Some(failed) = state.get("Failed") {
+        let message = failed
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        lines.push(format!("§7Session: §c{message}"));
+    } else {
+        match state.as_str() {
+            Some("LoggedOut") => {
+                lines.push("§7Account: §cnot signed in — run §b/bluesky".to_string())
+            }
+            Some("LoggingIn") => lines.push("§7Session: §eSigning in…".to_string()),
+            _ => lines.push("§7Account: §cnot linked — run §b/bluesky".to_string()),
+        }
+    }
+    lines.push("§b§l══════════════════".to_string());
+    lines.join("\n")
 }
 
 fn value_text(value: Option<&Value>) -> Option<String> {
@@ -1204,6 +1254,44 @@ mod tests {
             shown,
             "§7Name info for §bAlex§7: display override §bnone§7, profile override §bTab§7, Bluesky handle §balex.test"
         );
+    }
+
+    #[test]
+    fn bluesky_status_matches_the_worker_and_lays_out_atpcraft_lines() {
+        let uuid = "00000000-0000-4000-8000-000000000001";
+        let request = Request::BlueskyStatus {
+            player_uuid: uuid.into(),
+            player_name: "Alex".into(),
+        };
+        let wire: Value = serde_json::from_str(&request.command()).unwrap();
+        assert_eq!(
+            wire,
+            serde_json::to_value(atmospheric::Command::BlueskyStatus {
+                player_uuid: uuid.into(),
+                player_name: "Alex".into(),
+            })
+            .unwrap()
+        );
+        assert_eq!(request.expects(), Some("BlueskyStatus"));
+        assert!(
+            request.matches(&json!({"BlueskyStatus":{"player_uuid":uuid,"state":"LoggedOut"}}))
+        );
+        assert!(
+            !request.matches(&json!({"BlueskyStatus":{"player_uuid":"other","state":"LoggedOut"}}))
+        );
+        let signed_in = json!({"BlueskyStatus":{"state":{"LoggedIn":{"did":"did:plc:a","handle":"alex.test"}}}});
+        assert_eq!(
+            request.format(&signed_in),
+            "§b§l═══ Bluesky Status ═══\n§7Account: §b@alex.test\n§7DID: §fdid:plc:a\n§7Session: §aSigned in\n§b§l══════════════════"
+        );
+        let not_linked = json!({"BlueskyStatus":{"state":"NotLinked"}});
+        assert!(
+            request
+                .format(&not_linked)
+                .contains("§7Account: §cnot linked — run §b/bluesky")
+        );
+        let failed = json!({"BlueskyStatus":{"state":{"Failed":{"message":"boom"}}}});
+        assert!(request.format(&failed).contains("§7Session: §cboom"));
     }
 
     #[test]

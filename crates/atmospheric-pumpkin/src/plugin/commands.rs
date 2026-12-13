@@ -52,6 +52,7 @@ enum Action {
     NameSet(NameField),
     NameReset(NameField),
     NameInfo,
+    BlueskyStatus,
     ColibriStatus,
     ColibriStart,
     ColibriReconnect,
@@ -151,6 +152,7 @@ pub async fn register(context: &Context) {
         &["bluesky".to_string(), "b".to_string()],
         "Sign in to Bluesky in the browser",
     )
+    .then(CommandNode::literal("status").execute(Atp::new(Action::BlueskyStatus)))
     .execute(Atp::new(Action::Link));
     context
         .register_command(bluesky, metadata::NODE_COMMAND.to_string())
@@ -279,6 +281,15 @@ fn build_request(
         }
         Action::NameSet(_) | Action::NameReset(_) | Action::NameInfo => {
             return Err("name actions are built separately".into());
+        }
+        Action::BlueskyStatus => {
+            let Some(player) = sender.as_player() else {
+                return Err("Run this command in chat, not from the console.".into());
+            };
+            Request::BlueskyStatus {
+                player_uuid: uuid::to_string(player.get_id()),
+                player_name: player.get_name(),
+            }
         }
         Action::ColibriStatus => Request::ColibriStatus,
         Action::ColibriStart => Request::ColibriStart,

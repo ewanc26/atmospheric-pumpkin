@@ -843,6 +843,17 @@ impl Worker {
                 player_uuid,
                 player_name,
             } => self.name_info(&player_uuid, &player_name).await,
+            Command::BlueskyStatus {
+                player_uuid,
+                player_name,
+            } => {
+                let state = self.player_session_state(&player_uuid, &player_name).await;
+                self.emit(Event::BlueskyStatus {
+                    player_uuid,
+                    player_name,
+                    state,
+                });
+            }
             Command::ClaimServerLink { code } => self.claim_server_link(&code).await,
             Command::StartBrowserLink {
                 player_uuid,
@@ -1478,43 +1489,44 @@ impl Worker {
         player_uuid: &str,
         player_name: &str,
     ) {
-        let linked = match self.linked_did_for(player_uuid, player_name).await {
-            Ok(did) => Some(did),
-            Err(error) => {
-                let message = error.to_string();
-                let state = if message.contains("not linked") {
-                    PlayerSessionState::NotLinked
-                } else {
-                    PlayerSessionState::Failed {
-                        message: redact_capability_urls(&message),
-                    }
-                };
-                self.emit(Event::PlayerSessionStatus {
-                    request_id,
-                    player_uuid: player_uuid.to_owned(),
-                    player_name: player_name.to_owned(),
-                    state,
-                });
-                return;
-            }
-        };
-        let state = match (linked, self.player_sessions.get(player_uuid)) {
-            (None, _) => PlayerSessionState::NotLinked,
-            (Some(_), None) => PlayerSessionState::LoggedOut,
-            (Some(did), Some(session)) if did != session.did => PlayerSessionState::Failed {
-                message: "the linked DID changed; log in again".into(),
-            },
-            (Some(did), Some(session)) => PlayerSessionState::LoggedIn {
-                did,
-                handle: session.handle.clone(),
-            },
-        };
+        let state = self.player_session_state(player_uuid, player_name).await;
         self.emit(Event::PlayerSessionStatus {
             request_id,
             player_uuid: player_uuid.to_owned(),
             player_name: player_name.to_owned(),
             state,
         });
+    }
+
+    /// The player's link and session, shared by the companion's status read and
+    /// the chat `/bluesky status` read.
+    async fn player_session_state(
+        &mut self,
+        player_uuid: &str,
+        player_name: &str,
+    ) -> PlayerSessionState {
+        match self.linked_did_for(player_uuid, player_name).await {
+            Ok(did) => match self.player_sessions.get(player_uuid) {
+                None => PlayerSessionState::LoggedOut,
+                Some(session) if did != session.did => PlayerSessionState::Failed {
+                    message: "the linked DID changed; log in again".into(),
+                },
+                Some(session) => PlayerSessionState::LoggedIn {
+                    did,
+                    handle: session.handle.clone(),
+                },
+            },
+            Err(error) => {
+                let message = error.to_string();
+                if message.contains("not linked") {
+                    PlayerSessionState::NotLinked
+                } else {
+                    PlayerSessionState::Failed {
+                        message: redact_capability_urls(&message),
+                    }
+                }
+            }
+        }
     }
 
     fn logout_player_session(&mut self, request_id: u64, player_uuid: &str) {
