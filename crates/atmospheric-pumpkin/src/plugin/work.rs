@@ -49,6 +49,10 @@ pub enum Request {
         player_uuid: String,
         player_name: String,
     },
+    SkinUpload {
+        player_uuid: String,
+        player_name: String,
+    },
     /// A Colibri-only notice; no success event is expected.
     Notice(String),
     /// A chat record published by the worker's one account, without a waiting
@@ -156,6 +160,14 @@ impl Request {
                 player_name,
             } => command2(
                 "StartBrowserLink",
+                ("player_uuid", player_uuid),
+                ("player_name", player_name),
+            ),
+            Self::SkinUpload {
+                player_uuid,
+                player_name,
+            } => command2(
+                "StartSkinUpload",
                 ("player_uuid", player_uuid),
                 ("player_name", player_name),
             ),
@@ -333,6 +345,7 @@ impl Request {
             Self::Profile(_) => Some("Profile"),
             Self::Post(_) | Self::Chat(_) => Some("Posted"),
             Self::Link { .. } => Some("BrowserLink"),
+            Self::SkinUpload { .. } => Some("SkinUploadLink"),
             Self::ColibriStatus
             | Self::ColibriStart
             | Self::ColibriReconnect
@@ -372,7 +385,7 @@ impl Request {
             return false;
         }
         match self {
-            Self::Link { player_uuid, .. } => {
+            Self::Link { player_uuid, .. } | Self::SkinUpload { player_uuid, .. } => {
                 field_str(event, expected, "player_uuid") == Some(player_uuid.as_str())
             }
             Self::JoinGateCheck { request_id, .. } => {
@@ -583,6 +596,10 @@ impl Request {
             Self::Link { .. } => format!(
                 "Link your ATProto account: {}",
                 field_str(event, "BrowserLink", "url").unwrap_or_default()
+            ),
+            Self::SkinUpload { .. } => format!(
+                "Upload your skin here: {}",
+                field_str(event, "SkinUploadLink", "url").unwrap_or_default()
             ),
             Self::Notice(_) | Self::PostChatAuto(_) => String::new(),
             Self::ColibriStatus
@@ -1056,6 +1073,13 @@ mod tests {
         };
         assert!(link.matches(&json!({"BrowserLink":{"player_uuid":"uuid-a","url":"secret"}})));
         assert!(!link.matches(&json!({"BrowserLink":{"player_uuid":"uuid-b","url":"secret"}})));
+        let skin = Request::SkinUpload {
+            player_uuid: "uuid-a".into(),
+            player_name: "A".into(),
+        };
+        assert!(skin.matches(&json!({"SkinUploadLink":{"player_uuid":"uuid-a","url":"secret"}})));
+        assert!(!skin.matches(&json!({"SkinUploadLink":{"player_uuid":"uuid-b","url":"secret"}})));
+        assert!(!skin.matches(&json!({"BrowserLink":{"player_uuid":"uuid-a","url":"secret"}})));
         let gate = Request::JoinGateCheck {
             request_id: 7,
             player_uuid: "uuid-a".into(),
