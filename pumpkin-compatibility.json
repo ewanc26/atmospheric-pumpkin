@@ -44,7 +44,7 @@
       "fs.write.data"
     ],
     "forbidden_permissions": ["http.outbound", "network.outbound"],
-    "artifact_sha256": "1086f59d9e58a2b9eb2194834ef33d85dd99bfb6eff6ff34366dbbf770f621d1"
+    "artifact_sha256": "5a7a56add0391874dcc8dcd62b94fc1f411e3f998e2e7ddf2e0c76ef221eeff4"
   },
   "bridge": {
     "crate": "crates/atmospheric-bridge",

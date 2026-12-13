@@ -18,10 +18,10 @@ Source reference: `atpcraft` at `5bda5b6` (Minecraft 26.1.2 Fabric mod). Command
 | `/skin`, `/s` | Sends a single-use browser link to upload a PNG; requires a Bluesky login | `/skin` and `/s` (and `/atp skin`) send the same single-use browser link through the identity sidecar; the link is shown in chat | Built, in-game check pending |
 | `/skin <path> [default\|slim]` | Publishes a local skin file | No `skin` command in the Pumpkin build | Missing |
 | Skin shown in game | Applies the signed textures property and refreshes other players' view | Not implemented; `set-skin` only stores the profile field and does not broadcast (see notes) | Missing |
-| `/atpcraft name display set\|reset <player> [name]` | Sets or resets the chat display name | No equivalent | Missing |
-| `/atpcraft name profile set\|reset <player> [name]` | Sets or resets the tab-list name | No equivalent | Missing |
-| `/atpcraft name all set\|reset <player> [name]` | Sets both | No equivalent | Missing |
-| `/atpcraft name info <player>` | Shows profile name, handle, display name, DID, session | No equivalent | Missing |
+| `/atpcraft name display set\|reset <player> [name]` | Sets or resets the chat display name | `/atpcraft name display` (op level 3); local override, needs a linked Bluesky account | Built, in-game check pending |
+| `/atpcraft name profile set\|reset <player> [name]` | Sets or resets the tab-list name | `/atpcraft name profile` (op level 3); local override | Built, in-game check pending |
+| `/atpcraft name all set\|reset <player> [name]` | Sets both | `/atpcraft name all` (op level 3); local override | Built, in-game check pending |
+| `/atpcraft name info <player>` | Shows profile name, handle, display name, DID, session | `/atpcraft name info` as one chat line (overrides and handle; no DID or session lines) | Partial |
 | Live status team (`streamplace_live`, prefix `[● live]`) | Adds players with a fresh `app.bsky.actor.status` record (under 5 minutes) to a team with a live prefix | M69: worker sweep every 30 seconds plus the plugin's scoreboard team. Built and unit-tested; in-game check pending | Partial |
 | Pronoun and profile placeholders | Chat and tab names use pronouns and profile fields | Linked-player name and pronoun handling is in the worker's join path (M45/M47); no in-game placeholder set | Partial |
 | Clickable links in chat | Sign-in, skin upload and Colibri prompts use clickable components with hover text | Plain text (verify) | Partial |
@@ -47,7 +47,7 @@ Source reference: `atpcraft` at `5bda5b6` (Minecraft 26.1.2 Fabric mod). Command
 1. Add `/bluesky`, `/b`, `/skin`, `/s` aliases with the same behaviour as atpcraft's, starting with the no-argument browser login.
 2. Compare `/bluesky status` and `/atp status` output and the skin-upload messages against atpcraft.
 3. Clickable chat components for the sign-in, upload and Colibri prompts.
-4. `/atpcraft name` admin commands as `/atp name` (or alias `/atpcraft` for parity).
+4. `/atpcraft name` admin commands: built on the `/atpcraft` root; in-game check pending.
 5. Live status team and placeholders.
 6. In-game skin application (needs the broadcast work above).
 7. Labeler in-game commands, or a 1:1 mapping of the sidecar's admin routes.
