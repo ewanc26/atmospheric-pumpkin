@@ -73,6 +73,9 @@ pub enum Request {
     JoinGateSweep {
         players: Vec<SweepPlayer>,
     },
+    LiveSweep {
+        players: Vec<SweepPlayer>,
+    },
     LabelerPlayerLeft {
         player_uuid: String,
     },
@@ -189,6 +192,10 @@ impl Request {
             .to_string(),
             Self::JoinGateSweep { players } => serde_json::json!({
                 "JoinGateSweep": { "players": players }
+            })
+            .to_string(),
+            Self::LiveSweep { players } => serde_json::json!({
+                "LiveSweep": { "players": players }
             })
             .to_string(),
             Self::LabelerPlayerLeft { player_uuid } => serde_json::json!({
@@ -333,6 +340,7 @@ impl Request {
             Self::JoinGateCheck { .. } => Some("JoinGateDecision"),
             Self::CheckPlayerProfile { .. }
             | Self::JoinGateSweep { .. }
+            | Self::LiveSweep { .. }
             | Self::LabelerPlayerLeft { .. }
             | Self::LabelerSweep { .. }
             | Self::PostDeathMessage(_)
@@ -592,6 +600,7 @@ impl Request {
                 .to_string(),
             Self::CheckPlayerProfile { .. }
             | Self::JoinGateSweep { .. }
+            | Self::LiveSweep { .. }
             | Self::LabelerPlayerLeft { .. }
             | Self::LabelerSweep { .. }
             | Self::PostDeathMessage(_)

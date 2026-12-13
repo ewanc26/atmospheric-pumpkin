@@ -8,11 +8,14 @@
 use pumpkin_plugin_api::logging::{LogLevel, log};
 use pumpkin_plugin_api::permission::PermissionLevel;
 use pumpkin_plugin_api::scheduler;
+use pumpkin_plugin_api::team::TeamSettingsBuilder;
 use pumpkin_plugin_api::text::TextComponent;
 use pumpkin_plugin_api::wit::pumpkin::plugin::player::{
     BedrockDisconnectReason, BedrockKickOptions, JavaKickOptions,
 };
-use pumpkin_plugin_api::{CustomStatistic, Player, Server, StatisticCategory, uuid};
+use pumpkin_plugin_api::{
+    CustomStatistic, Player, ScoreboardTeamExt, Server, StatisticCategory, uuid,
+};
 use serde_json::Value;
 
 use crate::bridge::{event_kind, field, field_bool, field_str};
@@ -80,6 +83,23 @@ async fn tick(server: Server) {
             }));
         }
         rt.mark_sweeps(gate_due, labeler_due);
+    }
+
+    if rt.live_sweep_due() {
+        rt.mark_live_sweep();
+        let live_players: Vec<SweepPlayer> = server
+            .get_all_players()
+            .iter()
+            .map(|player| SweepPlayer {
+                player_uuid: uuid::to_string(player.get_id()),
+                player_name: player.get_name(),
+            })
+            .collect();
+        if !live_players.is_empty() {
+            rt.queue(Work::fire_and_forget(Request::LiveSweep {
+                players: live_players,
+            }));
+        }
     }
 
     if let Some(work) = rt.expire_active(rt.response_timeout()) {
@@ -218,6 +238,7 @@ async fn apply_event(event: &Value, server: &Server) {
     match event_kind(event) {
         Some("JoinGateState") => apply_join_gate(event),
         Some("JoinGateKicks") => apply_gate_kicks(event, server).await,
+        Some("LiveStatus") => apply_live_status(event, server),
         Some("PlayerProfile") => apply_player_profile(event, server),
         Some("Notifications") => apply_notifications(event),
         // Never log a Failed message: it may carry a capability URL. The
@@ -333,6 +354,54 @@ async fn apply_gate_kicks(event: &Value, server: &Server) {
             }
         }
     }
+}
+
+/// The scoreboard team behind the live prefix (M69). The name is atpcraft's.
+const LIVE_TEAM: &str = "streamplace_live";
+
+/// Keep the live team in step with the worker's reads. Membership changes
+/// only when the state differs, and an entry for a player who has left is
+/// skipped, so a stale sweep cannot add anyone who is offline.
+fn apply_live_status(event: &Value, server: &Server) {
+    let Some(entries) = field(event, "LiveStatus", "players").and_then(Value::as_array) else {
+        return;
+    };
+    for entry in entries {
+        let Some(text) = entry.get("player_uuid").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(live) = entry.get("live").and_then(Value::as_bool) else {
+            continue;
+        };
+        let Some(id) = uuid::parse(text) else {
+            continue;
+        };
+        let Some(player) = server.get_player_by_uuid(id) else {
+            continue;
+        };
+        let scoreboard = player.get_world().get_scoreboard();
+        let team = match scoreboard.get_team_handle(LIVE_TEAM) {
+            Some(team) => team,
+            None => scoreboard.register_new_team(LIVE_TEAM, live_team_settings()),
+        };
+        let name = player.get_name();
+        let member = team.has_player(&name);
+        if live && !member {
+            team.add_player(&name);
+        } else if !live && member {
+            team.remove_player(&name);
+        }
+    }
+}
+
+/// atpcraft's live prefix: a grey bracket, a red dot, white "live", then a
+/// grey bracket and a space. The legacy string carries the same colours.
+fn live_team_settings() -> pumpkin_plugin_api::wit::pumpkin::plugin::scoreboard::TeamSettings {
+    let prefix = TextComponent::from_legacy_string("§7[§c●§flive§7]§r ");
+    TeamSettingsBuilder::new()
+        .prefix(prefix)
+        .suffix(TextComponent::text(""))
+        .build()
 }
 
 /// Apply the worker's composed nickname to the matching online player. The

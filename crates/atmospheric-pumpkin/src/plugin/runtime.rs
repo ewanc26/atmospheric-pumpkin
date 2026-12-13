@@ -28,6 +28,8 @@ static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 /// worker's browser links have their own expiry, so a cached URL is not kept
 /// indefinitely.
 const GATE_CACHE_TTL: Duration = Duration::from_secs(120);
+/// How often the live-status team is refreshed, as atpcraft does.
+const LIVE_SWEEP_SECONDS: u64 = 30;
 
 /// One queued command and the player waiting for its formatted answer.
 #[derive(Debug, Clone)]
@@ -78,6 +80,7 @@ pub struct Runtime {
     last_gate_sweep: Mutex<Instant>,
     labeler_sweep_seconds: u64,
     last_labeler_sweep: Mutex<Instant>,
+    last_live_sweep: Mutex<Instant>,
     response_timeout: Duration,
     digest_seconds: u64,
     digest: Mutex<Option<String>>,
@@ -106,6 +109,7 @@ impl Runtime {
                 last_gate_sweep: Mutex::new(Instant::now()),
                 labeler_sweep_seconds: 0,
                 last_labeler_sweep: Mutex::new(Instant::now()),
+                last_live_sweep: Mutex::new(Instant::now()),
                 response_timeout: Duration::from_secs(5),
                 digest_seconds: 0,
                 digest: Mutex::new(None),
@@ -132,6 +136,7 @@ impl Runtime {
             last_gate_sweep: Mutex::new(Instant::now()),
             labeler_sweep_seconds: loaded.settings.labeler_sweep_seconds,
             last_labeler_sweep: Mutex::new(Instant::now()),
+            last_live_sweep: Mutex::new(Instant::now()),
             response_timeout: Duration::from_millis(loaded.settings.response_timeout_ms),
             digest_seconds: loaded.settings.digest_seconds,
             digest: Mutex::new(None),
@@ -230,6 +235,19 @@ impl Runtime {
                 .elapsed()
                 >= Duration::from_secs(self.labeler_sweep_seconds);
         (gate, labeler)
+    }
+
+    /// Whether the live-status sweep is due. atpcraft checks every 30 seconds.
+    pub fn live_sweep_due(&self) -> bool {
+        self.last_live_sweep
+            .lock()
+            .expect("live sweep clock")
+            .elapsed()
+            >= Duration::from_secs(LIVE_SWEEP_SECONDS)
+    }
+
+    pub fn mark_live_sweep(&self) {
+        *self.last_live_sweep.lock().expect("live sweep clock") = Instant::now();
     }
 
     pub fn mark_sweeps(&self, gate: bool, labeler: bool) {
