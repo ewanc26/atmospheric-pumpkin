@@ -12,11 +12,11 @@ Source reference: `atpcraft` at `5bda5b6` (Minecraft 26.1.2 Fabric mod). Command
 
 | atpcraft surface | Behaviour | atmospheric today | Status |
 | --- | --- | --- | --- |
-| `/bluesky`, `/b` | Starts browser OAuth sign-in for the player's own account, with a clickable link in chat | `/atp login` logs in the worker's configured account (operator only). No per-player sign-in; no `/bluesky` or `/b` | Missing |
-| `/bluesky status` | Shows session and PDS sync health | `/atp status` shows the worker's status, not a player's session | Partial |
+| `/bluesky`, `/b` | Starts browser OAuth sign-in for the player's own account, with a clickable link in chat | `/bluesky` and `/b` start the same browser sign-in through the identity sidecar (sealed per-player sessions). The link is plain text | Built, in-game check pending |
+| `/bluesky status` | Shows account, DID, session and PDS sync health | `/bluesky status` shows account, DID and session state. The PDS-sync and last-push lines are not tracked | Partial |
 | PDS sync expiry message | Tells the player to run `/bluesky` to restore sync | No matching message | Missing |
 | `/skin`, `/s` | Sends a single-use browser link to upload a PNG; requires a Bluesky login | `/skin` and `/s` (and `/atp skin`) send the same single-use browser link through the identity sidecar; the link is shown in chat | Built, in-game check pending |
-| `/skin <path> [default\|slim]` | Publishes a local skin file | No `skin` command in the Pumpkin build | Missing |
+| `/skin <path> [default\|slim]` | Not in atpcraft at `5bda5b6`: `/skin` only sends the upload link, and Classic/Slim is chosen on the upload page | Upload page offers Classic and Slim (`/skin` and `/s`) | Not applicable |
 | Skin shown in game | Applies the signed textures property and refreshes other players' view | Not implemented; `set-skin` only stores the profile field and does not broadcast (see notes) | Missing |
 | `/atpcraft name display set\|reset <player> [name]` | Sets or resets the chat display name | `/atpcraft name display` (op level 3); local override, needs a linked Bluesky account | Built, in-game check pending |
 | `/atpcraft name profile set\|reset <player> [name]` | Sets or resets the tab-list name | `/atpcraft name profile` (op level 3); local override | Built, in-game check pending |
@@ -24,7 +24,7 @@ Source reference: `atpcraft` at `5bda5b6` (Minecraft 26.1.2 Fabric mod). Command
 | `/atpcraft name info <player>` | Shows profile name, handle, display name, DID, session | `/atpcraft name info` as one chat line (overrides and handle; no DID or session lines) | Partial |
 | Live status team (`streamplace_live`, prefix `[● live]`) | Adds players with a fresh `app.bsky.actor.status` record (under 5 minutes) to a team with a live prefix | M69: worker sweep every 30 seconds plus the plugin's scoreboard team. Built and unit-tested; in-game check pending | Partial |
 | Pronoun and profile placeholders | Chat and tab names use pronouns and profile fields | Linked-player name and pronoun handling is in the worker's join path (M45/M47); no in-game placeholder set | Partial |
-| Clickable links in chat | Sign-in, skin upload and Colibri prompts use clickable components with hover text | Plain text (verify) | Partial |
+| Clickable links in chat | Sign-in, skin upload and Colibri prompts use clickable components with hover text | Links are plain text; chat replies parse § colour codes | Partial |
 
 ## Operator commands
 
@@ -44,8 +44,8 @@ Source reference: `atpcraft` at `5bda5b6` (Minecraft 26.1.2 Fabric mod). Command
 
 ## Next steps (in order)
 
-1. Add `/bluesky`, `/b`, `/skin`, `/s` aliases with the same behaviour as atpcraft's, starting with the no-argument browser login.
-2. Compare `/bluesky status` and `/atp status` output and the skin-upload messages against atpcraft.
+1. Done: `/bluesky`, `/b`, `/skin`, `/s`, `/bluesky status` and `/atpcraft name` (display, profile, all, info) are built; see the rows above for in-game status.
+2. Compare `/bluesky status` and the skin-upload messages against atpcraft in game.
 3. Clickable chat components for the sign-in, upload and Colibri prompts.
 4. `/atpcraft name` admin commands: built on the `/atpcraft` root; in-game check pending.
 5. Live status team and placeholders.
