@@ -15,7 +15,7 @@ Source reference: `atpcraft` at `5bda5b6` (Minecraft 26.1.2 Fabric mod). Command
 | `/bluesky`, `/b` | Starts browser OAuth sign-in for the player's own account, with a clickable link in chat | `/atp login` logs in the worker's configured account (operator only). No per-player sign-in; no `/bluesky` or `/b` | Missing |
 | `/bluesky status` | Shows session and PDS sync health | `/atp status` shows the worker's status, not a player's session | Partial |
 | PDS sync expiry message | Tells the player to run `/bluesky` to restore sync | No matching message | Missing |
-| `/skin`, `/s` | Sends a single-use browser link to upload a PNG; requires a Bluesky login | No `skin` command in the Pumpkin build (the browser upload exists in the identity sidecar, not in game) | Missing |
+| `/skin`, `/s` | Sends a single-use browser link to upload a PNG; requires a Bluesky login | `/skin` and `/s` (and `/atp skin`) send the same single-use browser link through the identity sidecar; the link is shown in chat | Built, in-game check pending |
 | `/skin <path> [default\|slim]` | Publishes a local skin file | No `skin` command in the Pumpkin build | Missing |
 | Skin shown in game | Applies the signed textures property and refreshes other players' view | Not implemented; `set-skin` only stores the profile field and does not broadcast (see notes) | Missing |
 | `/atpcraft name display set\|reset <player> [name]` | Sets or resets the chat display name | No equivalent | Missing |

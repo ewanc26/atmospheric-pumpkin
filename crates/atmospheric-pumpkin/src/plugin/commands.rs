@@ -30,6 +30,7 @@ enum Action {
     Chat,
     Notifications,
     Link,
+    SkinUpload,
     ColibriStatus,
     ColibriStart,
     ColibriReconnect,
@@ -105,6 +106,7 @@ pub async fn register(context: &Context) {
     )
     .then(CommandNode::literal("notifications").execute(Atp::new(Action::Notifications)))
     .then(CommandNode::literal("link").execute(Atp::new(Action::Link)))
+    .then(CommandNode::literal("skin").execute(Atp::new(Action::SkinUpload)))
     .then(
         CommandNode::literal("colibri")
             .then(CommandNode::literal("status").execute(Atp::new(Action::ColibriStatus)))
@@ -125,6 +127,14 @@ pub async fn register(context: &Context) {
     .execute(Atp::new(Action::Link));
     context
         .register_command(bluesky, metadata::NODE_COMMAND.to_string())
+        .await;
+    let skin = Command::new(
+        &["skin".to_string(), "s".to_string()],
+        "Upload your Minecraft skin from the browser",
+    )
+    .execute(Atp::new(Action::SkinUpload));
+    context
+        .register_command(skin, metadata::NODE_COMMAND.to_string())
         .await;
 }
 
@@ -192,6 +202,15 @@ fn build_request(
                 return Err("Run this command in chat, not from the console.".into());
             };
             Request::Link {
+                player_uuid: uuid::to_string(player.get_id()),
+                player_name: player.get_name(),
+            }
+        }
+        Action::SkinUpload => {
+            let Some(player) = sender.as_player() else {
+                return Err("Run /atp skin in chat, not from the console.".into());
+            };
+            Request::SkinUpload {
                 player_uuid: uuid::to_string(player.get_id()),
                 player_name: player.get_name(),
             }
