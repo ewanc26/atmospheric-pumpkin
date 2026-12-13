@@ -1,9 +1,12 @@
 use super::dpop::DpopKey;
+use base64::Engine as _;
 use reqwest::{Method, Url, header};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// A completed browser login. The access token and DPoP key live only for the
-/// publishing operation that follows the callback; nothing is persisted.
+/// A completed browser login. The access token is short-lived and held in
+/// memory. The refresh token and DPoP key can be sealed into the session store
+/// (M70) so a player's session survives a restart; see [`StoredSession`].
 #[derive(Clone)]
 pub struct OAuthSession {
     pub did: String,
@@ -12,6 +15,33 @@ pub struct OAuthSession {
     access_token: String,
     key: DpopKey,
     http: reqwest::Client,
+    /// The grant that can mint another access token. `None` when the
+    /// authorization server returned no refresh token.
+    grant: Option<Grant>,
+}
+
+/// What a refresh needs from the original login: the token endpoint, the
+/// client that asked, and the refresh token itself.
+#[derive(Clone)]
+pub(crate) struct Grant {
+    pub(crate) token_endpoint: String,
+    pub(crate) client_id: String,
+    pub(crate) refresh_token: String,
+}
+
+/// The durable form of a login (M70). It is written only through the sealed
+/// session store, never in plain text, and it names the player's DID so the
+/// store can bind a record to the account it belongs to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredSession {
+    pub did: String,
+    pub handle: String,
+    pub pds: String,
+    pub token_endpoint: String,
+    pub client_id: String,
+    pub refresh_token: String,
+    /// The P-256 DPoP secret scalar, base64 (standard alphabet).
+    pub dpop_secret: String,
 }
 
 impl OAuthSession {
@@ -22,6 +52,7 @@ impl OAuthSession {
         access_token: String,
         key: DpopKey,
         http: reqwest::Client,
+        grant: Option<Grant>,
     ) -> Self {
         Self {
             did,
@@ -30,7 +61,24 @@ impl OAuthSession {
             access_token,
             key,
             http,
+            grant,
         }
+    }
+
+    /// The durable form of this login, or `None` when there is no refresh
+    /// token to keep. A session without one cannot be resumed later.
+    pub fn stored(&self) -> Option<StoredSession> {
+        let grant = self.grant.as_ref()?;
+        Some(StoredSession {
+            did: self.did.clone(),
+            handle: self.handle.clone(),
+            pds: self.pds.clone(),
+            token_endpoint: grant.token_endpoint.clone(),
+            client_id: grant.client_id.clone(),
+            refresh_token: grant.refresh_token.clone(),
+            dpop_secret: base64::engine::general_purpose::STANDARD
+                .encode(self.key.to_secret_bytes()),
+        })
     }
 
     pub async fn upload_blob(&self, bytes: &[u8]) -> Result<Value, String> {
