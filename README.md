@@ -298,6 +298,7 @@ The sweep closes the gap a list edit leaves behind: every `join_gate_sweep_secon
 | `POST /v1/browser/skins` | link token | Create a one-time skin-upload link for an already-linked player |
 | `POST /v1/labeler/labels` | admin | Sign and append one label for a subject (`uri`, `val`, optional `neg`/`cid`/`exp`) |
 | `GET /v1/labeler/identity` | public | Labeler DID, signing `did:key` and public endpoint for the PLC identity update (M60) |
+| `GET /v1/labeler/status` | admin token or `labeler_read` | Labeler DID and counts (labels emitted, labels active, live subscribers) for `/atpcraft labeler status` |
 | `GET /xrpc/com.atproto.label.queryLabels` | public | Query active signed labels (`uriPatterns` required; `sources`, `limit`, `cursor`) |
 | `GET /xrpc/com.atproto.label.subscribeLabels` | public (WebSocket) | Backfill from `cursor` and stream signed labels; `FutureCursor` past the tail |
 | `GET /oauth-client-metadata.json` | public | OAuth client metadata, at the URL used as the client id |
@@ -326,8 +327,8 @@ These four routes are additions to this repo's `/v1` surface, not Horizon
 empty allowlist they are disabled and no audit key or log is created. A grant
 carries a subset of `links_read` (`GET /v1/links`), `links_write`
 (`PUT`/`DELETE /v1/links/{uuid}`), `pairing_create` (`POST /v1/pairings`),
-`label_emit` (`POST /v1/labeler/labels`) and `audit_read`
-(`GET /v1/operator/receipts`). A valid grant with the wrong scope gets 403 and writes
+`label_emit` (`POST /v1/labeler/labels`), `labeler_read` (`GET /v1/labeler/status`)
+and `audit_read` (`GET /v1/operator/receipts`). A valid grant with the wrong scope gets 403 and writes
 a `scope_denied` receipt; static-token operations do not write receipts.
 
 ```bash

@@ -1684,6 +1684,12 @@ account's PLC operation. M59 deliberately stopped at the record, so this was the
 last missing half of labeler discovery.
 
 `atmospheric-server` now serves the labeler's public half at
+`GET /v1/labeler/status` is the read behind `/atpcraft labeler status`. It needs
+the admin token (the worker's `server_admin_token`) or a grant with the new
+`labeler_read` scope. It returns the labeler DID and three counts: labels ever
+emitted, labels active now and live `subscribeLabels` subscribers. It writes
+nothing and carries no player data beyond the counts.
+
 `GET /v1/labeler/identity`: the service DID, the signing key's multibase
 `did:key` and the public endpoint (null when `ATMOSPHERIC_SERVER_PUBLIC_URL` is
 unset). All three are already public — the key verifies published labels and the
