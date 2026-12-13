@@ -12,7 +12,7 @@
     "plugin_api_wit": "pumpkin:plugin@0.2.0 (async ABI)",
     "wasi": "0.3",
     "scratch_load_validated": true,
-    "scratch_validation_note": "Loaded on a scratch server outside the repository; in-world joins, gate, chat and commands are not yet validated. The 26.3 server install was not modified."
+    "scratch_validation_note": "Loaded on a scratch server outside the repository; joins, the join gate and chat were validated in a scratch run (not commands; see docs/PUMPKIN_PORT.md). The 26.3 server install was not modified."
   },
   "pumpkin": {
     "reported_version": "0.2.2+26.3-26.63",
