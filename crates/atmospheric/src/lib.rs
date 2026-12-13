@@ -43,6 +43,13 @@ pub struct SweepPlayer {
     pub player_name: String,
 }
 
+/// One player's live status, as read by a live sweep (M69).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiveStatusEntry {
+    pub player_uuid: String,
+    pub live: bool,
+}
+
 /// One online player in an M61/M62 label sweep: the UUID and name the identity
 /// service resolves, plus the op level and vanilla statistics captured locally
 /// by the game tick. None of these fields is sent to the labeler; only the
@@ -292,6 +299,9 @@ pub enum Command {
     /// has left the list. The game side throttles this to
     /// `join_gate_sweep_seconds`.
     JoinGateSweep { players: Vec<SweepPlayer> },
+    /// Read each online linked player's live status (M69). The game side
+    /// throttles this to every 30 seconds, as atpcraft does.
+    LiveSweep { players: Vec<SweepPlayer> },
     /// A player disconnected (M61): negate their `online` label.
     LabelerPlayerLeft { player_uuid: String },
     /// Re-evaluate the online players' labels (M61/M62). A join or the
@@ -559,6 +569,10 @@ pub enum Event {
     /// game side disconnects each. Nothing is sent when the sweep is clean or
     /// the list read failed, so a transient failure never kicks anyone.
     JoinGateKicks { players: Vec<SweepPlayer> },
+    /// The live status of each linked player the sweep could read (M69).
+    /// Players whose record could not be read are left out, so their
+    /// membership is unchanged.
+    LiveStatus { players: Vec<LiveStatusEntry> },
     /// The smoothed Relay Wind band for the latest completed one-minute window
     /// (#184). Sent only when `relay_wind_enabled` is on; additive, so existing
     /// events are unchanged.
