@@ -2230,6 +2230,28 @@ putRecord bodies (update and clear), `validate: true`, and that the avatar and
 The real-PDS check updated `pronouns` on the test account, verified the stored
 record, and restored the original value.
 
+### M69: live-status team (`app.bsky.actor.status`)
+
+The worker reads each linked online player's `app.bsky.actor.status` records
+from the player's own PDS, using the unauthenticated `listRecords` read, and
+the plugin shows a `[● live]` prefix through the `streamplace_live` scoreboard
+team. The rule matches atpcraft: the newest record counts while its
+`createdAt` is at most 300 seconds old, with a numeric record key as the
+fallback.
+
+- The plugin queues `Request::LiveSweep { players }` every 30 seconds
+  (`LIVE_SWEEP_SECONDS`) while the server has players, and the worker answers
+  with `Event::LiveStatus { players: [{player_uuid, live}] }`.
+- A player whose link lookup or record read fails is left out of the event,
+  so their membership is unchanged. Unlinked players are never reported.
+- The plugin creates the team on first use, with atpcraft's prefix and
+  friendly-fire settings, and adds or removes members on the server thread
+  only when their state differs.
+- Network: the identity service sees one `/v1/links/{uuid}` lookup per online
+  player every 30 seconds; the PDS sees one `listRecords` per linked online
+  player on the same cadence. Both are declared in the README's Network use
+  section.
+
 ### M64: browser skin upload and signed publishing
 
 Issue #113 has two halves. The in-game half is blocked: the pinned Horizon
