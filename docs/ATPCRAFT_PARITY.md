@@ -22,7 +22,7 @@ Source reference: `atpcraft` at `5bda5b6` (Minecraft 26.1.2 Fabric mod). Command
 | `/atpcraft name profile set\|reset <player> [name]` | Sets or resets the tab-list name | No equivalent | Missing |
 | `/atpcraft name all set\|reset <player> [name]` | Sets both | No equivalent | Missing |
 | `/atpcraft name info <player>` | Shows profile name, handle, display name, DID, session | No equivalent | Missing |
-| Live status team (`streamplace_live`, prefix `[● live]`) | Adds players with a fresh `app.bsky.actor.status` record (under 5 minutes) to a team with a live prefix | No equivalent | Missing |
+| Live status team (`streamplace_live`, prefix `[● live]`) | Adds players with a fresh `app.bsky.actor.status` record (under 5 minutes) to a team with a live prefix | M69: worker sweep every 30 seconds plus the plugin's scoreboard team. Built and unit-tested; in-game check pending | Partial |
 | Pronoun and profile placeholders | Chat and tab names use pronouns and profile fields | Linked-player name and pronoun handling is in the worker's join path (M45/M47); no in-game placeholder set | Partial |
 | Clickable links in chat | Sign-in, skin upload and Colibri prompts use clickable components with hover text | Plain text (verify) | Partial |
 
