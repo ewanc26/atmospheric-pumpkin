@@ -17,6 +17,9 @@ pub const NODE_NOTIFICATIONS: &str = "atmospheric:command.atp.notifications";
 /// Receives the tick-driven notification digest on the action bar.
 pub const NODE_DIGEST: &str = "atmospheric:digest";
 
+/// Sets or resets other players' display and profile names (`/atpcraft name`).
+pub const NODE_NAME_ADMIN: &str = "atmospheric:name.admin";
+
 /// The sandbox permissions requested from Pumpkin.
 ///
 /// - `network.tcp.connect` enables `wasi:sockets` connections to the bridge.
@@ -66,7 +69,13 @@ mod tests {
 
     #[test]
     fn nodes_use_the_plugin_namespace() {
-        for node in [NODE_COMMAND, NODE_POST, NODE_NOTIFICATIONS, NODE_DIGEST] {
+        for node in [
+            NODE_COMMAND,
+            NODE_POST,
+            NODE_NOTIFICATIONS,
+            NODE_DIGEST,
+            NODE_NAME_ADMIN,
+        ] {
             assert!(node.starts_with("atmospheric:"), "{node}");
         }
     }

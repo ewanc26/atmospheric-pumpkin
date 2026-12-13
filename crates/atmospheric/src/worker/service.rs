@@ -29,6 +29,7 @@ use crate::{
 use base64::Engine as _;
 use ed25519_dalek::VerifyingKey;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::PathBuf,
@@ -52,6 +53,8 @@ pub const SERVER_SESSION_FILE: &str = "server-session.json";
 /// Kept apart from the original single-player files so existing installs are
 /// unchanged.
 pub const PLAYER_SESSIONS_FILE: &str = "player-sessions.json";
+/// Local atpcraft-style name overrides, keyed by player UUID (`/atpcraft name`).
+pub const NAME_OVERRIDES_FILE: &str = "name-overrides.json";
 /// Where verified skin/cape blobs downloaded by M14 reads are saved.
 pub const SKINS_DIR: &str = "skins";
 
@@ -103,6 +106,26 @@ enum JoinGateVerdict {
     Allowed,
     NotMember,
     Unlinked(String),
+}
+
+/// One player's atpcraft-style name overrides (`/atpcraft name`).
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NameOverrides {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    display: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    profile: Option<String>,
+}
+
+impl NameOverrides {
+    fn is_empty(&self) -> bool {
+        self.display.is_none() && self.profile.is_none()
+    }
+}
+
+/// atpcraft's name rule: 1 to 16 ASCII letters, digits or underscores.
+fn valid_minecraft_name(name: &str) -> bool {
+    (1..=16).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// Write a file that holds secrets (app password in `config.json`, the
@@ -807,6 +830,19 @@ impl Worker {
                 player_uuid,
                 player_name,
             } => self.check_player_profile(&player_uuid, &player_name).await,
+            Command::NameOverride {
+                player_uuid,
+                player_name,
+                field,
+                name,
+            } => {
+                self.name_override(&player_uuid, &player_name, &field, name)
+                    .await
+            }
+            Command::NameInfo {
+                player_uuid,
+                player_name,
+            } => self.name_info(&player_uuid, &player_name).await,
             Command::ClaimServerLink { code } => self.claim_server_link(&code).await,
             Command::StartBrowserLink {
                 player_uuid,
@@ -5128,40 +5164,167 @@ impl Worker {
     }
 
     /// Apply a linked joining player's Bluesky display name and pronouns as
-    /// their in-game name (M45). atpcraft shows display names and pronouns for
-    /// linked players; the worker resolves the DID through the M35 map, reads
-    /// the profile with M24's two-source precedence, and emits the composed
-    /// nickname. Every failure is quiet: an unlinked player, an unreachable
-    /// service or a profile with no usable name changes nothing.
+    /// their in-game name (M45). The join path calls this for every player;
+    /// see [`Self::emit_player_profile`] for what is emitted.
     async fn check_player_profile(&self, player_uuid: &str, player_name: &str) {
-        let Ok(config) = self.load_config() else {
-            return;
-        };
+        self.emit_player_profile(player_uuid, player_name, false)
+            .await;
+    }
+
+    /// The composed Bluesky nickname for a linked player (M45/M47). Every
+    /// failure is quiet: an unlinked player, an unreachable service or a
+    /// profile with no usable name yields `None`.
+    async fn compose_nickname(&self, player_uuid: &str, player_name: &str) -> Option<String> {
+        let config = self.load_config().ok()?;
         if config.server_api_url.trim().is_empty() {
-            return;
+            return None;
         }
-        let Ok(Some(link)) =
-            identity::fetch_link(&self.http, &config.server_api_url, player_uuid).await
-        else {
-            return;
-        };
+        let link = identity::fetch_link(&self.http, &config.server_api_url, player_uuid)
+            .await
+            .ok()??;
         let appview = if config.appview_url.is_empty() {
             crate::lists::DEFAULT_APPVIEW.to_string()
         } else {
             config.appview_url.clone()
         };
-        let Ok((_, _, profile)) =
-            profiles::fetch_profile(&self.http, &self.resolver, &appview, &link.did).await
-        else {
+        let (_, _, profile) =
+            profiles::fetch_profile(&self.http, &self.resolver, &appview, &link.did)
+                .await
+                .ok()?;
+        profiles::nickname_for(player_name, &profile)
+    }
+
+    /// Emit the player's name state for the plugin to apply. It is emitted
+    /// when the Bluesky nickname composes, when a local override is set, or
+    /// when `force` is set (a reset, so the plugin can restore the Minecraft
+    /// name). Otherwise nothing is emitted, as before M45-era joins.
+    async fn emit_player_profile(&self, player_uuid: &str, player_name: &str, force: bool) {
+        let overrides = self
+            .load_name_overrides()
+            .ok()
+            .and_then(|mut map| map.remove(player_uuid))
+            .unwrap_or_default();
+        let nickname = self.compose_nickname(player_uuid, player_name).await;
+        if nickname.is_none() && overrides.is_empty() && !force {
             return;
-        };
-        if let Some(nickname) = profiles::nickname_for(player_name, &profile) {
-            self.emit(Event::PlayerProfile {
+        }
+        self.emit(Event::PlayerProfile {
+            player_uuid: player_uuid.to_string(),
+            player_name: player_name.to_string(),
+            nickname: nickname.unwrap_or_else(|| player_name.to_string()),
+            display_name: overrides.display,
+            tab_name: overrides.profile,
+        });
+    }
+
+    /// The player's identity link, when the identity service has one.
+    async fn fetch_linked(&self, player_uuid: &str) -> Option<identity::ClaimedLink> {
+        let config = self.load_config().ok()?;
+        if config.server_api_url.trim().is_empty() {
+            return None;
+        }
+        identity::fetch_link(&self.http, &config.server_api_url, player_uuid)
+            .await
+            .ok()?
+    }
+
+    fn load_name_overrides(&self) -> crate::error::Result<BTreeMap<String, NameOverrides>> {
+        match std::fs::read_to_string(self.storage_dir.join(NAME_OVERRIDES_FILE)) {
+            Ok(raw) => Ok(serde_json::from_str(&raw)?),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn save_name_overrides(
+        &self,
+        overrides: &BTreeMap<String, NameOverrides>,
+    ) -> crate::error::Result<()> {
+        std::fs::create_dir_all(&self.storage_dir)?;
+        write_private(
+            &self.storage_dir.join(NAME_OVERRIDES_FILE),
+            serde_json::to_string_pretty(overrides)?,
+        )
+    }
+
+    /// Set or reset one or both name overrides (`/atpcraft name`). Display
+    /// changes need a linked Bluesky account, as atpcraft's do.
+    async fn name_override(
+        &self,
+        player_uuid: &str,
+        player_name: &str,
+        field: &str,
+        name: Option<String>,
+    ) {
+        let refuse = |error: &str| {
+            self.emit(Event::NameOverride {
                 player_uuid: player_uuid.to_string(),
                 player_name: player_name.to_string(),
-                nickname,
+                field: field.to_string(),
+                name: None,
+                error: Some(error.to_string()),
             });
+        };
+        if !matches!(field, "display" | "profile" | "all") {
+            return refuse("unknown name field");
         }
+        if name
+            .as_deref()
+            .is_some_and(|value| !valid_minecraft_name(value))
+        {
+            return refuse(
+                "§cInvalid name. Only A-Z, a-z, 0-9, and underscores are allowed, max 16 characters.",
+            );
+        }
+        if matches!(field, "display" | "all") && self.fetch_linked(player_uuid).await.is_none() {
+            return refuse("§cPlayer does not have an active Bluesky session");
+        }
+        let mut overrides = match self.load_name_overrides() {
+            Ok(map) => map,
+            Err(error) => return self.fail(format!("could not read name overrides: {error}")),
+        };
+        let entry = overrides.entry(player_uuid.to_string()).or_default();
+        if matches!(field, "display" | "all") {
+            entry.display = name.clone();
+        }
+        if matches!(field, "profile" | "all") {
+            entry.profile = name.clone();
+        }
+        if entry.is_empty() {
+            overrides.remove(player_uuid);
+        }
+        if let Err(error) = self.save_name_overrides(&overrides) {
+            return self.fail(format!("could not save name overrides: {error}"));
+        }
+        self.emit(Event::NameOverride {
+            player_uuid: player_uuid.to_string(),
+            player_name: player_name.to_string(),
+            field: field.to_string(),
+            name,
+            error: None,
+        });
+        self.emit_player_profile(player_uuid, player_name, true)
+            .await;
+    }
+
+    /// Read a player's name overrides and Bluesky handle (`/atpcraft name info`).
+    async fn name_info(&self, player_uuid: &str, player_name: &str) {
+        let overrides = self
+            .load_name_overrides()
+            .ok()
+            .and_then(|mut map| map.remove(player_uuid))
+            .unwrap_or_default();
+        let handle = self
+            .fetch_linked(player_uuid)
+            .await
+            .and_then(|link| link.handle);
+        self.emit(Event::NameInfo {
+            player_uuid: player_uuid.to_string(),
+            player_name: player_name.to_string(),
+            display: overrides.display,
+            profile: overrides.profile,
+            handle,
+        });
     }
 
     /// Disarm the bridge and, unless called from a replace, report it.
@@ -7219,10 +7382,14 @@ mod tests {
                 player_uuid,
                 player_name,
                 nickname,
+                display_name,
+                tab_name,
             }) => {
                 assert_eq!(player_uuid, uuid);
                 assert_eq!(player_name, "Alex");
                 assert_eq!(nickname, "AppView_Name (she/her)");
+                assert_eq!(display_name, None);
+                assert_eq!(tab_name, None);
             }
             other => panic!("expected PlayerProfile, got {other:?}"),
         }
@@ -11687,5 +11854,35 @@ mod tests {
 
         command_tx.send(Command::Shutdown).unwrap();
         handle.join().unwrap();
+    }
+}
+
+#[cfg(test)]
+mod name_override_tests {
+    use super::{NameOverrides, valid_minecraft_name};
+
+    #[test]
+    fn name_rule_matches_atpcraft() {
+        assert!(valid_minecraft_name("Alex_01"));
+        assert!(valid_minecraft_name("abcdefghijklmnop"));
+        assert!(!valid_minecraft_name(""));
+        assert!(!valid_minecraft_name("abcdefghijklmnopq"));
+        assert!(!valid_minecraft_name("no spaces"));
+        assert!(!valid_minecraft_name("dash-name"));
+        assert!(!valid_minecraft_name("émoji"));
+    }
+
+    #[test]
+    fn overrides_round_trip_and_omit_unset_fields() {
+        let set = NameOverrides {
+            display: Some("Chat".into()),
+            profile: None,
+        };
+        let raw = serde_json::to_string(&set).unwrap();
+        assert_eq!(raw, r#"{"display":"Chat"}"#);
+        let back: NameOverrides = serde_json::from_str(&raw).unwrap();
+        assert_eq!(back, set);
+        assert!(!back.is_empty());
+        assert!(NameOverrides::default().is_empty());
     }
 }

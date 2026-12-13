@@ -19,6 +19,24 @@ use super::metadata;
 use super::runtime::{self, Work, tell};
 use super::work::Request;
 
+/// Which name an `/atpcraft name` command changes.
+#[derive(Debug, Clone, Copy)]
+enum NameField {
+    Display,
+    Profile,
+    All,
+}
+
+impl NameField {
+    fn wire(self) -> &'static str {
+        match self {
+            Self::Display => "display",
+            Self::Profile => "profile",
+            Self::All => "all",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Action {
     Status,
@@ -31,6 +49,9 @@ enum Action {
     Notifications,
     Link,
     SkinUpload,
+    NameSet(NameField),
+    NameReset(NameField),
+    NameInfo,
     ColibriStatus,
     ColibriStart,
     ColibriReconnect,
@@ -72,6 +93,12 @@ pub async fn register(context: &Context) {
             node: metadata::NODE_DIGEST.into(),
             description: "Receive the notification digest".into(),
             default: PermissionDefault::Op(PermissionLevel::Four),
+            children: Vec::new(),
+        },
+        Permission {
+            node: metadata::NODE_NAME_ADMIN.into(),
+            description: "Set or reset other players' names".into(),
+            default: PermissionDefault::Op(PermissionLevel::Three),
             children: Vec::new(),
         },
     ] {
@@ -136,6 +163,37 @@ pub async fn register(context: &Context) {
     context
         .register_command(skin, metadata::NODE_COMMAND.to_string())
         .await;
+    let word = ArgumentType::String(StringType::SingleWord);
+    let atpcraft =
+        Command::new(
+            &["atpcraft".to_string()],
+            "Set or reset atpcraft-style player names",
+        )
+        .then(
+            CommandNode::literal("name")
+                .then(name_branch("display", NameField::Display, &word))
+                .then(name_branch("profile", NameField::Profile, &word))
+                .then(name_branch("all", NameField::All, &word))
+                .then(CommandNode::literal("info").then(
+                    CommandNode::argument("player", &word).execute(Atp::new(Action::NameInfo)),
+                )),
+        );
+    context
+        .register_command(atpcraft, metadata::NODE_COMMAND.to_string())
+        .await;
+}
+
+/// One `set`/`reset` pair under `/atpcraft name <field>`.
+fn name_branch(literal: &str, field: NameField, word: &ArgumentType) -> CommandNode {
+    CommandNode::literal(literal)
+        .then(CommandNode::literal("set").then(
+            CommandNode::argument("player", word).then(
+                CommandNode::argument("name", word).execute(Atp::new(Action::NameSet(field))),
+            ),
+        ))
+        .then(CommandNode::literal("reset").then(
+            CommandNode::argument("player", word).execute(Atp::new(Action::NameReset(field))),
+        ))
 }
 
 impl CommandHandler for Atp {
@@ -160,7 +218,7 @@ async fn run(
     server: &Server,
     args: &ConsumedArgs,
 ) -> Result<(), String> {
-    let request = build_request(action, sender, args)?;
+    let request = build_request(action, sender, server, args)?;
     let allowed = match request.permission() {
         Some(node) => sender.has_permission(node.to_string()).await,
         None => true,
@@ -186,8 +244,12 @@ async fn run(
 fn build_request(
     action: Action,
     sender: &CommandSender,
+    server: &Server,
     args: &ConsumedArgs,
 ) -> Result<Request, String> {
+    if let Some(request) = build_name_request(action, server, args)? {
+        return Ok(request);
+    }
     Ok(match action {
         Action::Status => Request::Status,
         Action::Login => Request::Login,
@@ -215,11 +277,61 @@ fn build_request(
                 player_name: player.get_name(),
             }
         }
+        Action::NameSet(_) | Action::NameReset(_) | Action::NameInfo => {
+            return Err("name actions are built separately".into());
+        }
         Action::ColibriStatus => Request::ColibriStatus,
         Action::ColibriStart => Request::ColibriStart,
         Action::ColibriReconnect => Request::ColibriReconnect,
         Action::ColibriStop => Request::ColibriStop,
     })
+}
+
+/// Build a name request for `/atpcraft name`. The name is validated before the
+/// player is looked up, as atpcraft does.
+fn build_name_request(
+    action: Action,
+    server: &Server,
+    args: &ConsumedArgs,
+) -> Result<Option<Request>, String> {
+    let (field, name) = match action {
+        Action::NameSet(field) => (field, Some(arg_text(args, "name")?)),
+        Action::NameReset(field) => (field, None),
+        Action::NameInfo => (NameField::All, None),
+        _ => return Ok(None),
+    };
+    if name
+        .as_deref()
+        .is_some_and(|value| !valid_player_name(value))
+    {
+        return Err(
+            "§cInvalid name. Only A-Z, a-z, 0-9, and underscores are allowed, max 16 characters."
+                .into(),
+        );
+    }
+    let target = arg_text(args, "player")?;
+    let Some(player) = server.get_player_by_name(&target) else {
+        return Err("§cPlayer not found".into());
+    };
+    let player_uuid = uuid::to_string(player.get_id());
+    let player_name = player.get_name();
+    Ok(Some(match action {
+        Action::NameInfo => Request::NameInfo {
+            player_uuid,
+            player_name,
+        },
+        _ => Request::NameOverride {
+            player_uuid,
+            player_name,
+            field: field.wire().to_string(),
+            name,
+        },
+    }))
+}
+
+/// atpcraft's name rule: 1 to 16 ASCII letters, digits or underscores.
+fn valid_player_name(name: &str) -> bool {
+    (1..=16).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 fn arg_text(args: &ConsumedArgs, key: &str) -> Result<String, String> {
