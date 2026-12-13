@@ -2733,3 +2733,7 @@ then tag.
 - No Minecraft assets, code, or data are embedded; nothing is read from the
   player's files beyond the mod's own storage folder.
 - Licence: AGPL-3.0-only, matching this repository's `LICENSE`.
+
+## Local name overrides (`/atpcraft name`)
+
+atpcraft's admin name commands are served by the game worker from a local file. `name-overrides.json` in the worker's storage folder maps a player UUID to an optional `display` and `profile` (tab-list) name; the file is owner-only and nothing about it is sent to a PDS. Display set and reset need a linked identity (the same check atpcraft makes for a Bluesky session); profile set and reset do not. A `PlayerProfile` event carries the overrides next to the composed Bluesky nickname: an override wins, and a reset emits the Minecraft name so the plugin restores it. The `/atpcraft` root requires operator level 3 (`atmospheric:name.admin`). The `info` reply is one chat line, not atpcraft's multi-line layout.
