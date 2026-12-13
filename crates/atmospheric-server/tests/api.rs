@@ -536,6 +536,40 @@ async fn labeler_identity_reports_the_signing_key_and_public_endpoint() {
 }
 
 #[tokio::test]
+async fn labeler_status_reports_counts_to_the_admin_token_only() {
+    let path = temp_path("labeler-status");
+    let store = LinkStore::open(&path).unwrap();
+    let labeler = Labeler::open(path.parent().unwrap().join("labeler"), "did:plc:labeler").unwrap();
+    let mut config = config();
+    config.labeler = Some(labeler);
+    let router = app(store, config);
+
+    let (status, _) = request(&router, "GET", "/v1/labeler/status", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, body) = request(&router, "GET", "/v1/labeler/status", Some(TOKEN), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["did"], "did:plc:labeler");
+    assert_eq!(body["labels_emitted"], 0);
+    assert_eq!(body["active_labels"], 0);
+
+    let (status, _) = request(
+        &router,
+        "POST",
+        "/v1/labeler/labels",
+        Some(TOKEN),
+        Some(json!({ "uri": "did:plc:alice", "val": "online" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, body) = request(&router, "GET", "/v1/labeler/status", Some(TOKEN), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["labels_emitted"], 1);
+    assert_eq!(body["active_labels"], 1);
+}
+
+#[tokio::test]
 async fn labeler_emits_and_serves_query_labels() {
     let path = temp_path("labeler");
     let store = LinkStore::open(&path).unwrap();

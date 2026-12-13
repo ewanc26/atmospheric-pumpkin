@@ -131,6 +131,10 @@ pub enum Command {
     /// key (`#atproto_label`) and endpoint (`#atproto_labeler`), and whether
     /// they match the labeler service's announced identity (M60).
     LabelerIdentityStatus,
+    /// Read the labeler's counts (`/atpcraft labeler status`) through the
+    /// identity service's admin token: labels emitted, labels active now and
+    /// live subscribers.
+    LabelerStatus { player_uuid: String },
     /// Ask the server account's PDS to email a one-time PLC operation token
     /// (`com.atproto.identity.requestPlcOperationSignature`, M60).
     RequestLabelerPlcSignature,
@@ -631,6 +635,15 @@ pub enum Event {
         /// The tab-list name override (`/atpcraft name profile`), when set.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab_name: Option<String>,
+    },
+    /// The labeler's counts for `/atpcraft labeler status`: the labeler DID,
+    /// labels ever emitted, labels active now and live subscribers.
+    LabelerStatus {
+        player_uuid: String,
+        did: String,
+        labels_emitted: u64,
+        active_labels: u64,
+        subscribers: u64,
     },
     /// The result of a name override: the field, the name now set (`None`
     /// after a reset), or the reason it was refused.

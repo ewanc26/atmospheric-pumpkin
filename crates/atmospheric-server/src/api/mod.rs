@@ -327,6 +327,7 @@ pub fn app(store: LinkStore, config: ServerConfig) -> Router {
         .route("/v1/pairings/claim", post(pairing::claim_pairing))
         .route("/v1/labeler/labels", post(label::emit_label))
         .route("/v1/labeler/identity", get(label::labeler_identity))
+        .route("/v1/labeler/status", get(label::labeler_status))
         .route("/v1/operator/challenge", post(operator::challenge))
         .route("/v1/operator/grant", post(operator::grant))
         .route("/v1/operator/receipts", get(operator::receipts))

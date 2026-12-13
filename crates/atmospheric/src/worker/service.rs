@@ -802,6 +802,7 @@ impl Worker {
             Command::ServerAccountStatus => self.emit_server_account_status(),
             Command::LogoutServerAccount => self.logout_server_account(),
             Command::LabelerIdentityStatus => self.emit_labeler_identity_status().await,
+            Command::LabelerStatus { player_uuid } => self.emit_labeler_status(&player_uuid).await,
             Command::RequestLabelerPlcSignature => self.request_labeler_plc_signature().await,
             Command::SubmitLabelerPlcUpdate { token } => {
                 match self.submit_labeler_plc_update(&token).await {
@@ -4636,6 +4637,70 @@ impl Worker {
     /// Report whether the server account's DID document publishes the labeler
     /// key and endpoint, and whether they match the labeler service's current
     /// identity (M60). A public read: no token refresh and no write.
+    /// Read the labeler's counts from the identity service with its admin
+    /// token (`/atpcraft labeler status`). Nothing is written.
+    async fn emit_labeler_status(&mut self, player_uuid: &str) {
+        let config = self.load_config().unwrap_or_default();
+        let base = config.server_api_url.trim().trim_end_matches('/');
+        if base.is_empty() {
+            self.fail(
+                "server_api_url is not configured: set the identity service URL in config.json",
+            );
+            return;
+        }
+        if !(base.starts_with("http://") || base.starts_with("https://")) {
+            self.fail("server_api_url must start with http:// or https://");
+            return;
+        }
+        if config.server_admin_token.trim().is_empty() {
+            self.fail("server_admin_token is not configured: the labeler status needs the identity service's admin token");
+            return;
+        }
+        let response = match self
+            .http
+            .get(format!("{base}/v1/labeler/status"))
+            .bearer_auth(&config.server_admin_token)
+            .send()
+            .await
+        {
+            Ok(response) => response,
+            Err(error) => {
+                self.fail(format!("could not reach the identity service: {error}"));
+                return;
+            }
+        };
+        if !response.status().is_success() {
+            self.fail(format!(
+                "the identity service refused the labeler status read ({})",
+                response.status()
+            ));
+            return;
+        }
+        let body: serde_json::Value = match response.json().await {
+            Ok(body) => body,
+            Err(error) => {
+                self.fail(format!("the labeler status was not JSON: {error}"));
+                return;
+            }
+        };
+        let count = |key: &str| {
+            body.get(key)
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0)
+        };
+        self.emit(Event::LabelerStatus {
+            player_uuid: player_uuid.to_string(),
+            did: body
+                .get("did")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            labels_emitted: count("labels_emitted"),
+            active_labels: count("active_labels"),
+            subscribers: count("subscribers"),
+        });
+    }
+
     async fn emit_labeler_identity_status(&mut self) {
         let config = self.load_config().unwrap_or_default();
         if config.server_api_url.trim().is_empty() {

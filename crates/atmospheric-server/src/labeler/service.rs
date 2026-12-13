@@ -50,6 +50,14 @@ pub enum LabelerError {
 
 /// A cheap-to-clone handle to the labeler's signing key, durable log and
 /// in-memory active state.
+/// Read-only labeler counts served to the game through the admin token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LabelerCounts {
+    pub labels_emitted: usize,
+    pub active_labels: usize,
+    pub subscribers: usize,
+}
+
 #[derive(Clone)]
 pub struct Labeler {
     did: Arc<str>,
@@ -169,6 +177,16 @@ impl Labeler {
     /// Number of attached live subscribers, for readiness checks.
     pub fn subscribers(&self) -> usize {
         self.live.receiver_count()
+    }
+
+    /// Counts for `GET /v1/labeler/status`: every label ever emitted, the labels
+    /// active now, and the live stream subscribers.
+    pub async fn counts(&self) -> LabelerCounts {
+        LabelerCounts {
+            labels_emitted: self.entries.read().await.len(),
+            active_labels: self.active.read().await.count(),
+            subscribers: self.subscribers(),
+        }
     }
 
     /// The highest durable sequence number, or 0 when the log is empty.

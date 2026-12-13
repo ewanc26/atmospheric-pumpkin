@@ -52,6 +52,7 @@ enum Action {
     NameSet(NameField),
     NameReset(NameField),
     NameInfo,
+    LabelerStatus,
     BlueskyStatus,
     ColibriStatus,
     ColibriStart,
@@ -99,6 +100,12 @@ pub async fn register(context: &Context) {
         Permission {
             node: metadata::NODE_NAME_ADMIN.into(),
             description: "Set or reset other players' names".into(),
+            default: PermissionDefault::Op(PermissionLevel::Three),
+            children: Vec::new(),
+        },
+        Permission {
+            node: metadata::NODE_LABELER_ADMIN.into(),
+            description: "Read the labeler service's status".into(),
             default: PermissionDefault::Op(PermissionLevel::Three),
             children: Vec::new(),
         },
@@ -170,6 +177,10 @@ pub async fn register(context: &Context) {
         Command::new(
             &["atpcraft".to_string()],
             "Set or reset atpcraft-style player names",
+        )
+        .then(
+            CommandNode::literal("labeler")
+                .then(CommandNode::literal("status").execute(Atp::new(Action::LabelerStatus))),
         )
         .then(
             CommandNode::literal("name")
@@ -289,6 +300,14 @@ fn build_request(
             Request::BlueskyStatus {
                 player_uuid: uuid::to_string(player.get_id()),
                 player_name: player.get_name(),
+            }
+        }
+        Action::LabelerStatus => {
+            let Some(player) = sender.as_player() else {
+                return Err("Run this command in chat, not from the console.".into());
+            };
+            Request::LabelerStatus {
+                player_uuid: uuid::to_string(player.get_id()),
             }
         }
         Action::ColibriStatus => Request::ColibriStatus,

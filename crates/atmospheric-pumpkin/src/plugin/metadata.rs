@@ -20,6 +20,9 @@ pub const NODE_DIGEST: &str = "atmospheric:digest";
 /// Sets or resets other players' display and profile names (`/atpcraft name`).
 pub const NODE_NAME_ADMIN: &str = "atmospheric:name.admin";
 
+/// Reads the labeler service's status (`/atpcraft labeler`).
+pub const NODE_LABELER_ADMIN: &str = "atmospheric:labeler.admin";
+
 /// The sandbox permissions requested from Pumpkin.
 ///
 /// - `network.tcp.connect` enables `wasi:sockets` connections to the bridge.
@@ -75,6 +78,7 @@ mod tests {
             NODE_NOTIFICATIONS,
             NODE_DIGEST,
             NODE_NAME_ADMIN,
+            NODE_LABELER_ADMIN,
         ] {
             assert!(node.starts_with("atmospheric:"), "{node}");
         }
