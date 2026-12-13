@@ -181,6 +181,9 @@ async fn a_command_is_acknowledged_and_its_event_follows_the_cursor() {
     assert_eq!(ack["accepted"], json!(true));
     let cursor = ack["cursor"].as_u64().unwrap();
     assert!(cursor >= 2, "startup events precede the cursor: {ack}");
+    let request_id = ack["request_id"].as_str().unwrap();
+    assert!(!request_id.is_empty());
+    assert!(ack.get("client_request_id").is_none());
 
     let (event, seq) = harness
         .wait_event(cursor, |e| e.get("ServerAccount").is_some())
@@ -192,6 +195,16 @@ async fn a_command_is_acknowledged_and_its_event_follows_the_cursor() {
         did: None,
     };
     assert_eq!(event, serde_json::to_value(&expected).unwrap());
+    let (_, page) = harness
+        .get(&format!("/events?after={cursor}&limit=100"))
+        .await;
+    let entry = page["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["event"].get("ServerAccount").is_some())
+        .unwrap();
+    assert_eq!(entry["request_id"], json!(request_id));
 
     // The raw body carries the stdio line byte-for-byte (serde's field
     // order, not a re-sorted map), so a serde-free parser sees the same text.
@@ -243,6 +256,11 @@ async fn per_player_commands_and_events_use_the_stdio_wire_shape() {
     assert_eq!(status, StatusCode::ACCEPTED, "{ack}");
     let ack_cursor = ack["cursor"].as_u64().unwrap();
     assert!(ack_cursor >= cursor);
+    let request_id = ack["request_id"].as_str().unwrap();
+    assert!(
+        request_id.contains(&harness.bridge.instance().replace('-', ""))
+            || request_id.contains('-')
+    );
 
     let (event, seq) = harness
         .wait_event(ack_cursor, |e| {
@@ -253,6 +271,20 @@ async fn per_player_commands_and_events_use_the_stdio_wire_shape() {
     assert!(seq > ack_cursor);
     let reply = &event["PlayerSessionStatus"];
     assert_eq!(reply["request_id"], json!(7));
+    let (_, page) = harness
+        .get(&format!("/events?after={ack_cursor}&limit=100"))
+        .await;
+    let entry = page["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| {
+            e["event"]
+                .get("PlayerSessionStatus")
+                .is_some_and(|body| body["request_id"] == json!(7))
+        })
+        .unwrap();
+    assert_eq!(entry["request_id"], json!(request_id));
     assert_eq!(reply["player_uuid"], json!(PLAYER_UUID));
     assert_eq!(reply["player_name"], json!("Alex"));
     let state: PlayerSessionState = serde_json::from_value(reply["state"].clone()).unwrap();
@@ -275,6 +307,79 @@ async fn per_player_commands_and_events_use_the_stdio_wire_shape() {
         .await;
     assert!(raw.contains(&format!(r#""event":{line}"#)), "{raw}");
     harness.shutdown();
+}
+
+#[tokio::test]
+async fn command_envelope_echoes_client_request_id_and_correlates() {
+    let harness = Harness::start("envelope");
+    harness
+        .wait_event(0, |e| e.get("JoinGateState").is_some())
+        .await;
+    let body = json!({
+        "request_id": "client-42",
+        "command": "ServerAccountStatus"
+    })
+    .to_string();
+    let (status, ack) = harness.post_command(&body).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{ack}");
+    assert_eq!(ack["client_request_id"], json!("client-42"));
+    let request_id = ack["request_id"].as_str().unwrap();
+    assert!(request_id.contains("client-42"));
+    let cursor = ack["cursor"].as_u64().unwrap();
+    let (_event, _seq) = harness
+        .wait_event(cursor, |e| e.get("ServerAccount").is_some())
+        .await;
+    let (_, page) = harness
+        .get(&format!("/events?after={cursor}&limit=100"))
+        .await;
+    let entry = page["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["event"].get("ServerAccount").is_some())
+        .unwrap();
+    assert_eq!(entry["request_id"], json!(request_id));
+    harness.shutdown();
+}
+
+#[tokio::test]
+async fn request_ids_are_unique_per_instance_and_change_on_restart() {
+    let dir = temp_dir("restart-ids");
+    let router_settings = Settings {
+        token: TOKEN.to_owned(),
+        allowed_hosts: allowed_hosts(HOST.parse::<std::net::SocketAddr>().unwrap().port()),
+    };
+    let bridge1 = Bridge::start(WorkerOptions::new(dir.clone()).no_browser(), 64).unwrap();
+    let app1 = router(Arc::clone(&bridge1), router_settings.clone());
+    let h1 = Harness {
+        bridge: bridge1,
+        app: app1,
+    };
+    let (_, a1) = h1.post_command(r#""ServerAccountStatus""#).await;
+    let (_, a2) = h1.post_command(r#""ServerAccountStatus""#).await;
+    assert_ne!(a1["request_id"], a2["request_id"]);
+    assert!(
+        a1["request_id"]
+            .as_str()
+            .unwrap()
+            .starts_with(a1["instance"].as_str().unwrap())
+    );
+    let instance1 = a1["instance"].as_str().unwrap().to_owned();
+    h1.shutdown();
+
+    let bridge2 = Bridge::start(WorkerOptions::new(dir.clone()).no_browser(), 64).unwrap();
+    let app2 = router(Arc::clone(&bridge2), router_settings);
+    let h2 = Harness {
+        bridge: bridge2,
+        app: app2,
+    };
+    let (_, b1) = h2.post_command(r#""ServerAccountStatus""#).await;
+    assert_ne!(b1["instance"], json!(instance1));
+    assert_ne!(b1["request_id"], a1["request_id"]);
+    let req2 = b1["request_id"].as_str().unwrap();
+    assert!(req2.starts_with(b1["instance"].as_str().unwrap()));
+    h2.shutdown();
+    std::fs::remove_dir_all(dir).ok();
 }
 
 #[tokio::test]

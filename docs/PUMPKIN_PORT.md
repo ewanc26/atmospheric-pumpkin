@@ -6,7 +6,7 @@ Evidence labels used below:
 
 - **[source]**: read from this repository, from the published `pumpkin-plugin-api` crate, or from Pumpkin's server source at tag [`0.2.2+26.3-26.60`](https://github.com/Pumpkin-MC/Pumpkin/tree/0.2.2%2B26.3-26.60). Not exercised at runtime.
 - **[research]**: carried over from the research report and notes.
-- **[validated]**: exercised on 29 November 2026 against the live Pumpkin binary `0.2.2+26.3-26.63` in an isolated staging world, with a loopback fake identity/AppView service standing in for Bluesky.
+- **[validated]**: exercised on 29 November 2026 against Pumpkin binary `0.2.2+26.3-26.63` in an isolated staging world, with a loopback fake identity/AppView service standing in for Bluesky.
 - **[build-validated]**: compiled and self-tested locally, including the Fabric companion's pure protocol test, but not exercised in an in-world playtest.
 - **[unverified]**: an expectation that still needs a spike or real-account run.
 
@@ -55,7 +55,7 @@ Current branch build artifact checksums (companion work included; not installed 
 
 | Artifact | SHA-256 |
 | --- | --- |
-| `crates/atmospheric-pumpkin/target/wasm32-wasip2/release/atmospheric_pumpkin.wasm` | `686c43fe5a30a41fee01d87a4af1a679d1fe0fb133a76cafcf86fef490e3d571` |
+| `crates/atmospheric-pumpkin/target/wasm32-wasip3/release/atmospheric_pumpkin.wasm` | `288698746a7e50fe042a0cf97f0e0c8955f7abe451730a0bc1b2de4380f205eb` (0.3.0 build; the 0.2 wasip2 build was `686c43fe…`) |
 | `target/release/atmospheric-bridge` | `abe88df15a50b96217e627461ff21cb230db6b2163003cad6f8034a8a10c31e8` |
 | `fabric/build/libs/atmospheric-horizon-companion-0.1.0.jar` | `a99ed8588cb9ef383f5c2f61ae0af708cebab62576b4a6012148e84bb529e065` |
 
@@ -124,7 +124,7 @@ The stdio pipe gave the Horizon build privacy, a single consumer and lifecycle f
 
 | Option | Plugin permissions | Host-enforced loopback | Cost |
 | --- | --- | --- | --- |
-| A. HTTP/1.1 over `wasi:sockets` (preferred) | `network.tcp.connect`, `network.loopback` | Yes [source] | Hand-rolled or small HTTP client; confirm that connect and read timeouts work on `wasm32-wasip2` [unverified] |
+| A. HTTP/1.1 over `wasi:sockets` (preferred) | `network.tcp.connect`, `network.loopback` | Yes [source] | Hand-rolled or small HTTP client on `std::net::TcpStream`. Connect, write and read over loopback work on `wasm32-wasip3` under a wasmtime 51 p3 linker with the same loopback policy [build-validated; the plugin under a real 0.3.0 server is still pending]. The 0.2 `wasip2` path is retired with the 0.3.0 migration |
 | B. `wasi:http` (`waki`, `golem-wasi-http`) | `http.outbound` | **No** [source] | Easier client; must be documented to operators as unrestricted outbound access |
 
 **The bridge must:**
@@ -175,6 +175,58 @@ Per-player accounts would need worker changes (or one worker per player, which n
 | 4. Broaden or retire | Compare with v0.13.0; only then decide the future of the mixin layer | Explicit owner decision |
 
 The research estimates one to two weeks for the spike and six to ten for an MVP. Both are speculative; no porting work has been timed.
+
+### Stage 3 implementation (29 November 2026)
+
+This branch implements the server-side slice without changing the worker's
+`Command` or `Event` wire shapes: every needed variant already exists, so there
+is **no worker wire-shape proposal** to carry into another branch. No
+`PublishServerCard` command is sent, no `atmospheric:play` payload kind changes,
+and no tick event is registered.
+
+- **Operator-only writes.** `config.json` gains `operator_uuid`, a canonical
+  hyphenated UUID. A player-originated write through the worker's one account
+  requires both the existing `atmospheric:command.post` permission and that
+  exact UUID. With no UUID configured, every player write to that account is
+  disabled, whatever the player's permission level. The chat mirror,
+  `/atp post`, `/atp chat`, and the death and advancement hooks all use this
+  check; another player's words are dropped in the hook, never rewritten under
+  the operator account. The console keeps its existing operator access because
+  it has no player identity.
+- **Death and achievement posts.** `PlayerDeathEvent` and
+  `PlayerAdvancementDoneEvent` handlers enqueue `PostDeathMessage` and
+  `PostAchievement` as fire-and-forget scheduler work. Text is flattened,
+  control characters are removed and posts are capped at 200 characters. The
+  worker honours its own `post_death_messages` / `post_achievement_messages`
+  flags and adds the `☠` / `🏆` prefix. The advancement event carries an id, so
+  the plugin composes a readable title from its last path segment.
+- **Online whitelist sweep.** `JoinGateState.sweep_seconds` is cached from the
+  worker, and the scheduler throttles `JoinGateSweep` to that period. It sends
+  the online players' canonical UUIDs and names; the worker resolves linked
+  DIDs and emits `JoinGateKicks` only for confirmed removals. The plugin kicks
+  only those UUIDs, with a fixed link-free reason. A worker restart resets the
+  sweep clock with the cached decisions.
+- **Linked names and pronouns.** Joining queues `CheckPlayerProfile`; the
+  worker reads the profile unauthenticated, applies its existing pronoun
+  precedence and emits one composed `nickname`. The scheduler applies that
+  nickname to the matching player's display and tab-list names only when it
+  differs from the Minecraft name. Pronouns are never sent as a separate field
+  or invented by the plugin.
+- **Labeler triggers.** Join and leave queue `LabelerSweep` /
+  `LabelerPlayerLeft` immediately; a configurable `labeler_sweep_seconds`
+  period re-evaluates online players. The plugin reads vanilla op level,
+  play-time, mob kills, deaths and dragon kills locally and sends only the
+  worker's `LabelerPlayer` fields over loopback; the worker decides which
+  labels and milestones to assert.
+
+Validation is host-side only in this branch: wire-shape tests compare each new
+hand-built command with the worker's serde `Command` encoding, settings tests
+cover the operator UUID and sweep period, and helper tests cover post text and
+operator-write gating. No live credentials were used and no in-world playtest
+is claimed; the live-world caveat at the top of this file still applies.
+Deferred to a later stage: in-world verification of sweeps, linked names,
+death and achievement posts, the wrong-engine server card, and worker command
+priority/preemption.
 
 ## Feature mapping: v0.13.0 to Pumpkin
 
@@ -274,12 +326,12 @@ Pumpkin calls itself pre-release and its docs say the plugin API "may change at 
 
 | Input | Pin |
 | --- | --- |
-| Server release | `0.2.2+26.3-26.60` was the plan pin; validation used the live binary `0.2.2+26.3-26.63` at `/Volumes/Storage/Services/server/MC/Pumpkin/target/release/pumpkin` [validated] |
+| Server release | `0.2.2+26.3-26.60` was the plan pin; validation used the `0.2.2+26.3-26.63` staging binary [validated]; the path originally recorded here, `/Volumes/Storage/Services/server/MC/Pumpkin/target/release/pumpkin`, does not exist on the current machine |
 | `pumpkin-X64-Linux` SHA-256 | `3755df414cdece664223388a93421c5c674682f5b9264387416b8a9074cd8d59` (plan pin) |
 | `pumpkin-ARM64-macOS` SHA-256 | `b9fc3db0dfd41867c60abedc901539ec08da54454d2e8550fbd8e43a1c3447e1` (plan pin) |
 | `pumpkin-plugin-api` | Git dependency pinned to commit `eda69440e6369c5f8a05c3f69fc809c40dab93a6` (the `0.2.2+26.3-26.60` tag). Newest crates.io release is `0.2.1+26.3-26.51`, which is WIT v0.1 only |
 | Plugin interface | `pumpkin:plugin@0.2.0` (WIT v0.2) from the pinned commit. The v0.1 interface, which the crates.io 0.2.1 release carries, was validated earlier [validated] |
-| Target | `wasm32-wasip2`, `crate-type = ["cdylib"]` |
+| Target | `wasm32-wasip3`, `crate-type = ["cdylib"]`, on the Rust 1.100.1 toolchain pinned by `crates/atmospheric-pumpkin/rust-toolchain.toml`. The 0.2.2 build used `wasm32-wasip2` on 1.95.0 (see [the 0.3.0 migration](#pumpkin-030-migration)) |
 | Fabric companion | Minecraft `26.3`, Fabric Loader `0.20.1`, Fabric API `0.167.0+26.3`, Java release `25`, Loom `1.19-SNAPSHOT` [build-validated] |
 | Companion protocol | `atmospheric:play`, envelope version `1`; chunk `<= 28672` bytes, `<= 4096` chunks, message `<= 8 MiB`, assembly TTL `60 s` [build-validated] |
 
@@ -331,17 +383,37 @@ curl -fsS http://127.0.0.1:8788/healthz
 
 Omit `--no-browser` only when the operator can complete OAuth in a browser on that host. `ATMOSPHERIC_DATA_DIR` and `ATMOSPHERIC_BRIDGE_ADDR` are the alternatives to the two flags.
 
+### Pumpkin 0.3.0 migration
+
+Pumpkin `0.3.0+26.4-26.70` (tag commit `6f6321a`) removed the v0.1 plugin API and its WASI 0.2 host bindings. The host links WASI 0.3 only, so this branch changes the plugin's target and toolchain and keeps its transport.
+
+| Change | Detail |
+| --- | --- |
+| Plugin API pin | `pumpkin-plugin-api` git rev `6f6321a824462476d958f854b29c11bf005e6993` (tag `0.3.0+26.4-26.70`), WIT `pumpkin:plugin@0.2.0` with the async `handle-event` ABI |
+| Target and toolchain | `wasm32-wasip3` on Rust 1.100.1, selected by `crates/atmospheric-pumpkin/rust-toolchain.toml`. The root workspace stays on 1.95.0 |
+| Transport | Unchanged: HTTP/1.1 over `std::net::TcpStream`. Under `wasm32-wasip3` the component imports `wasi:sockets/types@0.3.0`; the host's p3 linker provides it, and `network.loopback` is enforced by the same socket address check |
+| Event handlers | Only the join gate is blocking. It reads the pre-login event, decides, and writes it back. If the event cannot be read, the gate writes a cancelled refusal instead, so the login is refused. The one remaining fail-open path: if the host refuses the write-back, the login is admitted and an error is logged. A blocking registration should make that impossible; it is not tested on a live server |
+
+Validation on this branch:
+
+- `scripts/check-pumpkin.sh` passes: format, 34 host tests, `clippy -D warnings` for host and wasip3, and the component build [build-validated].
+- Root gates pass on 1.95.0: layout check and fixture test, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` [build-validated].
+- Transport on WASI 0.3: a `wasm32-wasip3` `TcpStream` client, run under a wasmtime 51 host with the p3 linker and the pumpkin loopback policy, connects, writes and reads over loopback [build-validated, scratch host outside the repository].
+- Live load: the Pumpkin 0.3.0 server built from the upstream tag loaded the plugin with the four requested permissions and no panics, traps or errors. The plugin then noticed a restart of the bridge and logged `atmospheric worker restarted`, which shows it polls the loopback bridge over the WASI 0.3 socket [validated on a scratch world, outside the repository]. The scratch server had telemetry and permission prompts disabled.
+
+Not yet validated: in-world behaviour on 0.3.0 (joins, the gate, chat, commands), and the 26.3 server install, which was not modified. Its running state and installed plugin were not re-verified.
+
 ### B: Pumpkin plugin
 
-The plugin lives in `crates/atmospheric-pumpkin`, excluded from the root workspace, with its own committed lockfile. It builds against the repository's pinned Rust 1.95.0 toolchain; Pumpkin's server declares `rust-version = "1.97"`, but the plugin API crate and `wit-bindgen` declare none. The paired WIT set loads on the newer server [validated].
+The plugin lives in `crates/atmospheric-pumpkin`, excluded from the root workspace, with its own committed lockfile and its own `rust-toolchain.toml` (Rust 1.100.1, with the `wasm32-wasip3` target). The root workspace keeps the repository's pinned Rust 1.95.0 toolchain, because 1.95 has no WASI 0.3 target and Pumpkin 0.3.0 hosts only WASI 0.3.
 
 ```bash
 # from the repository root
 ./scripts/build-pumpkin.sh
-# prints crates/atmospheric-pumpkin/target/wasm32-wasip2/release/atmospheric_pumpkin.wasm
+# prints crates/atmospheric-pumpkin/target/wasm32-wasip3/release/atmospheric_pumpkin.wasm
 ```
 
-The script selects the toolchain with `rustup show active-toolchain` and passes `RUSTC=$(rustup which rustc)` to avoid Homebrew's `cargo`/`rustc` shadowing the rustup shim. `./scripts/check-pumpkin.sh` runs the format, host test, host clippy, WASI clippy and component build checks with that same pinned toolchain [validated]; CI uses it in the `pumpkin-plugin` job. The root workspace gates remain `cargo fmt --all -- --check`, `cargo test --locked --workspace` and `cargo clippy --locked --workspace --all-targets -- -D warnings` [validated].
+The scripts resolve the toolchain from the plugin directory and put that toolchain's `bin` first on `PATH`, to avoid Homebrew's `cargo`/`rustc` shadowing the rustup shim. `./scripts/check-pumpkin.sh` runs the format, host test, host clippy, WASI clippy and component build checks with that toolchain [build-validated on 0.3.0]; CI uses it in the `pumpkin-plugin` job. The root workspace gates remain `cargo fmt --all -- --check`, `cargo test --locked --workspace` and `cargo clippy --locked --workspace --all-targets -- -D warnings` [validated].
 
 The plugin lockfile is committed. The generated component is about 986 KB and contains no ATProto credentials or PDS URLs.
 
@@ -406,14 +478,16 @@ The plugin does **not** read bridge settings from environment variables. On firs
   "worker_url": "http://127.0.0.1:8788/command",
   "worker_token": "replace-with-the-bridge-token",
   "join_gate": false,
+  "operator_uuid": null,
   "chat_mirror": "off",
   "digest_seconds": 0,
+  "labeler_sweep_seconds": 60,
   "connect_timeout_ms": 1000,
   "response_timeout_ms": 5000
 }
 ```
 
-Port 8788 is the bridge's default and avoids `atmospheric-server`'s 8787. Protect `plugins/data/atmospheric/config.json` (`chmod 600`); it holds the bearer token and is the only secret the plugin has. Start the bridge, then the server, and check the log for `Loaded atmospheric` and the four-permission list. Set `join_gate` to `true` only after the worker has real credentials and `GET /healthz` reports `worker: running`; set `chat_mirror` to `record` only on a single-operator server, since that publishes the operator's account.
+Port 8788 is the bridge's default and avoids `atmospheric-server`'s 8787. Protect `plugins/data/atmospheric/config.json` (`chmod 600`); it holds the bearer token and is the only secret the plugin has. Start the bridge, then the server, and check the log for `Loaded atmospheric` and the four-permission list. Set `join_gate` to `true` only after the worker has real credentials and `GET /healthz` reports `worker: running`; set `chat_mirror` to `record` only on a single-operator server, since that publishes the operator's account. Set `operator_uuid` to the one player who may write through that account; leaving it `null` keeps death, achievement, chat-mirror and `/atp` writes disabled for players. `labeler_sweep_seconds` defaults to `60`; `0` disables the periodic labeler sweep while join and leave triggers remain active.
 
 ## Licensing boundary
 
@@ -450,7 +524,7 @@ Merge A first, then rebase B onto it. Follow `AGENTS.md`: atomic commits, linear
 - [x] Contract test: the plugin's hand-written JSON is exercised against the worker's externally tagged `Command`/`Event` shapes in its host tests.
 - [x] Port the behaviour needed at this stage: fail-closed gate wait, cache, sweep-safe routing, remote-text cleanup, command parsing and per-player routing [validated].
 - [x] Network disclosure: `README.md` (Network use) and `docs/ARCHITECTURE.md` now describe the loopback listener, its token, the socket-only client and its stored config.
-- [x] Add a CI job that builds, lints and tests the plugin for `wasm32-wasip2`. The existing `check` job is unchanged.
+- [x] Add a CI job that builds, lints and tests the plugin for `wasm32-wasip2`. The existing `check` job is unchanged. (Historical: the job now builds `wasm32-wasip3`; see "Pumpkin 0.3.0 migration".)
 - [x] Add release artifacts for the bridge and `.wasm`, with `SHA256SUMS` entries. Existing Horizon artifacts are unchanged.
 - [x] Add the Pumpkin compatibility manifest (`pumpkin-compatibility.json`) and record the exact `26.63` binary checksum.
 - [x] Declare licences in every new manifest; `crates/atmospheric-pumpkin/Cargo.toml` declares `AGPL-3.0-only`, as the bridge and existing workspace crates do.
@@ -461,6 +535,7 @@ Merge A first, then rebase B onto it. Follow `AGENTS.md`: atomic commits, linear
 - [x] Build the Fabric 26.3 companion with keybinds, HUD, session screen, screenshot transport and pure protocol self-test [build-validated].
 - [x] Keep capability URLs out of companion logs, chat and HUD; the F9 screen opens or copies them only on explicit request [build-validated].
 - [x] Add CI and release artifacts for the companion jar and update the compatibility manifest [build-validated].
+- [x] Add stage-3 server-side hooks (operator-only death/achievement posts, gate sweep, linked names, labeler triggers) with host wire and gating tests [host-validated].
 - [ ] Run an in-world companion playtest with real per-player credentials before claiming live 1:1 parity.
 
 ## Open risks for implementation
@@ -471,12 +546,12 @@ Merge A first, then rebase B onto it. Follow `AGENTS.md`: atomic commits, linear
 | `wasi:http` ignores loopback restrictions | B | Prefer sockets; otherwise disclose |
 | Local processes or plugins drive the operator's account | A | Mandatory token, command allowlist, loopback bind |
 | Other players' content published as the operator | B | Operator UUID check on every player-originated write |
-| No requester on most events; single serial command queue | A, B | One operator command in flight. An additive request ID or priority lane is a worker change to raise explicitly |
-| State lost, or old events replayed, after a late start or reload; stale `request_id` | A, B | Latest-state replay; persist or fast-forward the cursor without acting on history; reset on a new `instance`; unique IDs |
+| No requester on most events; single serial command queue | A, B | Bridge now accepts optional client `request_id` on `POST /command`, returns additive `request_id` in `202`, and attaches additive best-effort `request_id` on `/events` journal entries (correlation hint, not causality). Full requester identity on worker `Event` variants and true gate-decision priority are still deferred: the worker consumes one serial `mpsc::Receiver<Command>` in `crates/atmospheric/src/worker/service.rs` with no priority lane, so real preemption/reordering requires a worker wire/protocol change. |
+| State lost, or old events replayed, after a late start or reload; stale `request_id` | A, B | Mitigated at bridge layer: `/state` replays latest `JoinGateState`/`Session` only; `/events` cursor reset reports `reset:true` and consumers should reset on new `instance`. Bridge `request_id` values are `<instance>:<counter>[:sanitized-client-id]>`, unique per bridge instance and across restarts/reloads because `instance` includes pid+start nanos and counter is monotonic per process. No replayed history is acted on by bridge; worker/request-id wire correlation remains additive/best-effort. |
 | Gate bypass through offline-mode or unverified UUIDs | B | Document the requirement and refuse to arm the gate when it cannot be met, if the API allows detecting it |
 | Gate fails open when the bridge is down | B | "Gate required" plugin setting |
 | Server card advertises Horizon's revision | B | Do not publish cards; fix in a separate worker change |
-| Toolchain mismatch (1.95.0 vs Pumpkin's 1.97) | B | Confirm early |
+| Toolchain mismatch (1.95.0 vs Pumpkin's 1.97) | B | Resolved for the plugin: it builds on Rust 1.100.1 for `wasm32-wasip3`, which Pumpkin 0.3.0 requires. The root workspace stays on 1.95.0 |
 | Remote OAuth cannot complete | A, B | Document app password, or run login on the host |
 | Companion enables a client to claim another player's session | Worker, plugin | Resolve UUID-to-DID through the identity service only; never trust a client DID; keep bridge token off the client |
 | Chunked companion payloads exhaust the sequential WASM store | Plugin | Enforce 28 KiB chunks, 4096 chunks, 8 MiB messages, 60 s expiry; reassemble and enqueue only, then relay from scheduler tasks |

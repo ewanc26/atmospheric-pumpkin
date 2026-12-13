@@ -1,12 +1,17 @@
 //! `POST /command`: queue one worker command.
 //!
-//! The body is exactly one stdio command line: a JSON
-//! [`atmospheric::Command`] in serde's externally tagged form (`"Login"`,
-//! `{"PostText":{"text":"…"}}`). Commands that replace settings, stop the
-//! worker or read a caller-supplied path are refused with `403
-//! command_denied`. Otherwise the reply is `202 Accepted` with the event
-//! cursor taken just before the command was queued; read `/events?after=`
-//! that cursor to see what it caused.
+//! The body accepts either one stdio command line (serde externally tagged
+//! [`atmospheric::Command`]) or an additive envelope:
+//! `{"command": <Command>, "request_id": "<client-id>"}`. `requestId` is also
+//! accepted. The envelope is bridge-only; the worker still receives only the
+//! inner `Command`.
+//!
+//! Commands that replace settings, stop the worker or read a caller-supplied
+//! path are refused with `403 command_denied`. Otherwise the reply is `202
+//! Accepted` with the event cursor taken just before the command was queued,
+//! the bridge `instance`, and a `request_id`. Read `/events?after=` that
+//! cursor to see events caused around that command; matching journal entries
+//! may include the same `request_id` as a best-effort correlation hint.
 
 use atmospheric::Command;
 use axum::Json;
@@ -14,17 +19,27 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::reply;
 use super::router::AppState;
 use crate::bridge::SendError;
 
 #[derive(Debug, Serialize)]
-struct Accepted<'a> {
+struct AcceptedBody<'a> {
     accepted: bool,
     cursor: u64,
     instance: &'a str,
+    request_id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_request_id: Option<&'a str>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CommandEnvelope {
+    command: Command,
+    #[serde(default, alias = "requestId")]
+    request_id: Option<String>,
 }
 
 pub(super) async fn command(
@@ -37,27 +52,50 @@ pub(super) async fn command(
     if !is_json(&headers) {
         return reply::error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type");
     }
-    let command = match serde_json::from_slice::<Command>(&body) {
-        Ok(command) => command,
+    let (command, client_request_id) = match parse_command(&body) {
+        Ok(parsed) => parsed,
         Err(error) => {
-            return reply::error_with(StatusCode::BAD_REQUEST, "bad_command", error.to_string());
+            return reply::error_with(StatusCode::BAD_REQUEST, "bad_command", error);
         }
     };
     if !is_allowed(&command) {
         return reply::error(StatusCode::FORBIDDEN, "command_denied");
     }
-    match state.bridge.send(command) {
-        Ok(cursor) => (
+    match state.bridge.send(command, client_request_id.clone()) {
+        Ok(accepted) => (
             StatusCode::ACCEPTED,
-            Json(Accepted {
+            Json(AcceptedBody {
                 accepted: true,
-                cursor,
+                cursor: accepted.cursor,
                 instance: state.bridge.instance(),
+                request_id: &accepted.request_id,
+                client_request_id: client_request_id.as_deref(),
             }),
         )
             .into_response(),
         Err(SendError::Stopped) => reply::error(StatusCode::SERVICE_UNAVAILABLE, "worker_stopped"),
     }
+}
+
+fn parse_command(body: &[u8]) -> Result<(Command, Option<String>), String> {
+    if let Ok(command) = serde_json::from_slice::<Command>(body) {
+        return Ok((command, None));
+    }
+    let envelope: CommandEnvelope =
+        serde_json::from_slice(body).map_err(|error| error.to_string())?;
+    Ok((
+        envelope.command,
+        normalize_client_request_id(envelope.request_id),
+    ))
+}
+
+fn normalize_client_request_id(request_id: Option<String>) -> Option<String> {
+    let request_id = request_id?;
+    let trimmed = request_id.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.chars().take(120).collect())
 }
 
 /// Commands a loopback client must never be able to drive. `SaveConfig` can
@@ -116,6 +154,19 @@ mod tests {
     /// image and skin bytes arrive inline, so the path denylist must not
     /// swallow them. They use the same externally tagged wire as every other
     /// command (a serde-free game client writes this shape by hand).
+    #[test]
+    fn accepts_envelope_and_preserves_command_shape() {
+        let body = br#"{"request_id":"client-1","command":"ServerAccountStatus"}"#;
+        let (command, request_id) = parse_command(body).unwrap();
+        assert!(matches!(command, Command::ServerAccountStatus));
+        assert_eq!(request_id.as_deref(), Some("client-1"));
+
+        let body = br#"{"requestId":"client-2","command":{"PostText":{"text":"hi"}}}"#;
+        let (command, request_id) = parse_command(body).unwrap();
+        assert!(matches!(command, Command::PostText { .. }));
+        assert_eq!(request_id.as_deref(), Some("client-2"));
+    }
+
     #[test]
     fn per_player_commands_are_allowed_and_keep_the_external_tag() {
         let uuid = "00000000-0000-4000-8000-000000000001";

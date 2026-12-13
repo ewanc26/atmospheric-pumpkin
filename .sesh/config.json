@@ -1,0 +1,5 @@
+{
+  "setup": "cargo fetch --locked && cargo fetch --locked --manifest-path crates/atmospheric-pumpkin/Cargo.toml",
+  "copy": [".env"],
+  "ports": 0
+}

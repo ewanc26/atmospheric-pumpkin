@@ -366,28 +366,36 @@ zero or several events. So `POST /command` only acknowledges, and the events
 are read from a cursor:
 
 - `POST /command` — body is one JSON `Command` exactly as on a stdio line
-  (serde externally tagged: `"Login"`, `{"PostText":{"text":"hi"}}`),
-  `Content-Type: application/json` required, at most 16 MiB. Replies:
-  `202 {"accepted":true,"cursor":N,"instance":"…"}`, where `N` is the newest
-  event sequence number at the moment the command was queued, so everything it
-  causes has `seq > N`; `400 {"error":"bad_command","message":…}` for a body
-  that does not parse as exactly one command (unlike stdio, nothing is emitted
-  into the event stream); `403 {"error":"command_denied"}` for a command on the
-  deny list; `415 unsupported_media_type`; `413` above the body limit;
+  (serde externally tagged: `"Login"`, `{"PostText":{"text":"hi"}}`), or an
+  additive bridge envelope `{"command":<Command>,"request_id":"..."}` (also
+  accepts `requestId`). The envelope is stripped at the bridge; the worker
+  receives only the inner `Command`, so `atmospheric::{Command,Event}` are
+  unchanged. `Content-Type: application/json` required, at most 16 MiB. Replies:
+  `202 {"accepted":true,"cursor":N,"instance":"…","request_id":"…"}`; when a
+  client id was supplied, the response also includes additive
+  `client_request_id`. `request_id` is bridge-owned, unique per bridge instance
+  and across hot reloads/restarts (`<instance>:<counter>[:sanitized-client-id]`).
+  `N` is the newest event sequence number at the moment the command was queued,
+  so everything it causes has `seq > N`; `400 {"error":"bad_command","message":…}`
+  for a body that does not parse; `403 {"error":"command_denied"}` for a command
+  on the deny list; `415 unsupported_media_type`; `413` above the body limit;
   `503 worker_stopped` once the worker has shut down.
 - `GET /events?after=N&wait_ms=W&limit=L` — every buffered event with
   `seq > N` (default 0), at most `L` (default 256, max 1024). With `W > 0`
   (max 1000) and nothing newer, the request waits until an event arrives,
   the worker stops, or `W` elapses. The cap keeps a host plugin from parking a
   request — and the plugin's WASM store — on a slow worker. Reply:
-  `{"events":[{"seq":1,"event":{"Session":"LoggedOut"}},…],"next":M,"missed":K,"reset":false,"stopped":false,"instance":"…"}`.
-  `event` is byte-for-byte the stdio event JSON. Reads are non-destructive;
-  pass `next` as the next `after`. The journal keeps the newest 4096 events;
-  `missed` counts events newer than `after` that had already been dropped.
-  A cursor ahead of the newest event (left over from an earlier process)
-  restarts from 0 with `reset: true`; sequence numbers restart at 1 per
-  process, and `instance` changes with it, so a client that sees a new
-  `instance` should reset its cursor.
+  `{"events":[{"seq":1,"event":{"Session":"LoggedOut"},"request_id":"...?"},…],"next":M,"missed":K,"reset":false,"stopped":false,"instance":"…"}`.
+  `event` is byte-for-byte the stdio event JSON. `request_id` is an additive
+  optional field on journal entries: present only as a best-effort correlation
+  hint for events observed while a bridge command request was active. It is not
+  a proof of causality and must not be used to replay or act on history; clients
+  should still use `cursor/seq/instance/reset`. Reads are non-destructive; pass
+  `next` as the next `after`. The journal keeps the newest 4096 events; `missed`
+  counts events newer than `after` that had already been dropped. A cursor ahead
+  of the newest event (left over from an earlier process) restarts from 0 with
+  `reset: true`; sequence numbers restart at 1 per process, and `instance`
+  changes with it, so a client that sees a new `instance` should reset its cursor.
 - `GET /state` — `200 {"instance":"…","cursor":N,"join_gate":<event|null>,"session":<event|null>}`.
   Only the latest `JoinGateState` and `Session` events are returned, so a
   plugin that starts or hot-reloads can seed its gate from the snapshot at
@@ -435,6 +443,30 @@ request id, and allows or denies on reconnect. Gate denial text is redacted
 plugin-side before it is cached. A new bridge `instance` clears cached
 decisions; plugin hot reload issues fresh ids. Capability URLs go only to the
 requesting player's UUID and are never logged or broadcast.
+
+**Stage 3 hooks.** The same scheduler owns all periodic work, so the plugin
+still registers no tick handler. Gate sweeps are throttled by the worker's
+`JoinGateState.sweep_seconds`; labeler sweeps use the plugin's
+`labeler_sweep_seconds`, with immediate one-player sweeps on join and a
+`LabelerPlayerLeft` command on leave. Each sweep sends only canonical UUIDs,
+names and vanilla op/statistic values over loopback. `JoinGateKicks` is applied
+only to UUIDs the worker confirms are no longer on the list, with a fixed
+link-free reason. `CheckPlayerProfile` emits no requester-specific reply: the
+worker resolves the identity link and applies its own pronoun precedence, then
+the scheduler applies the resulting `PlayerProfile.nickname` to that UUID's
+display and tab-list names. No `atmospheric:play` kind changes and no worker
+wire-shape changes were needed.
+
+All writes through the worker's one account are gated by the configured
+`operator_uuid` **and** the existing `atmospheric:command.post` permission.
+That covers `/atp post`, `/atp chat`, the chat mirror, and the death and
+advancement hooks: a non-operator's hook is dropped before any worker command
+is queued, so their words cannot be published under the operator account.
+With no `operator_uuid` set, every player-originated write to that account is
+disabled. The console has no player identity and keeps its existing access.
+Death and advancement text is flattened, stripped of control characters and
+capped at 200 characters before it is sent; worker config flags decide whether
+to post, and no `PublishServerCard` command is sent.
 
 The tests drive a real worker on an empty data dir, so no network is touched:
 `tests/http.rs` pins the startup events and a `ServerAccountStatus` round trip

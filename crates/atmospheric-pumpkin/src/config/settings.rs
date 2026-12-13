@@ -41,10 +41,17 @@ pub struct Settings {
     pub worker_token: Option<String>,
     /// Ask the worker for a join-gate decision on every login (fail closed).
     pub join_gate: bool,
+    /// Canonical UUID of the single player allowed to write through the
+    /// worker's one account. `None` disables every player-originated write to
+    /// that account, including the chat mirror and death/achievement posts.
+    pub operator_uuid: Option<String>,
     /// What the chat hook mirrors.
     pub chat_mirror: ChatMirror,
     /// How often the notification digest refreshes, in seconds; `0` is off.
     pub digest_seconds: u64,
+    /// How often the scheduler re-evaluates online players' labeler triggers,
+    /// in seconds; `0` is off. Joins and leaves still trigger immediately.
+    pub labeler_sweep_seconds: u64,
     /// TCP connect timeout for each worker request, in milliseconds.
     pub connect_timeout_ms: u64,
     /// First-byte and between-bytes timeout for each worker response, in
@@ -58,8 +65,10 @@ impl Default for Settings {
             worker_url: DEFAULT_WORKER_URL.into(),
             worker_token: None,
             join_gate: false,
+            operator_uuid: None,
             chat_mirror: ChatMirror::Off,
             digest_seconds: 60,
+            labeler_sweep_seconds: 60,
             connect_timeout_ms: 1_000,
             response_timeout_ms: 5_000,
         }
@@ -82,7 +91,7 @@ impl Settings {
     }
 
     /// Validate the URL and the timeouts.
-    pub fn validate(self) -> Result<Loaded, String> {
+    pub fn validate(mut self) -> Result<Loaded, String> {
         let endpoint = Endpoint::parse(&self.worker_url)?;
         if self.connect_timeout_ms == 0 || self.response_timeout_ms == 0 {
             return Err("connect_timeout_ms and response_timeout_ms must be positive".into());
@@ -96,6 +105,12 @@ impl Settings {
         }
         if token.bytes().any(|b| b.is_ascii_control()) {
             return Err("worker_token must not contain control characters".into());
+        }
+        if let Some(id) = self.operator_uuid.as_deref() {
+            self.operator_uuid =
+                Some(canonical_uuid(id).ok_or_else(|| {
+                    "operator_uuid must be a canonical hyphenated UUID".to_string()
+                })?);
         }
         Ok(Loaded {
             settings: self,
@@ -121,6 +136,24 @@ impl Settings {
     }
 }
 
+/// Normalise a hyphenated UUID to the lowercase form Pumpkin's player API
+/// returns, without calling a WIT import from the settings parser. A malformed
+/// value is refused: it must never fall back to a permission-only operator
+/// check.
+fn canonical_uuid(text: &str) -> Option<String> {
+    let text = text.trim();
+    let parts: Vec<&str> = text.split('-').collect();
+    let widths = [8, 4, 4, 4, 12];
+    if parts.len() != widths.len()
+        || parts.iter().zip(widths).any(|(part, width)| {
+            part.len() != width || !part.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+    {
+        return None;
+    }
+    Some(text.to_ascii_lowercase())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,8 +173,30 @@ mod tests {
         assert!(loaded.settings.join_gate);
         assert_eq!(loaded.settings.chat_mirror, ChatMirror::Notice);
         assert_eq!(loaded.settings.worker_token.as_deref(), Some("abc"));
+        assert_eq!(loaded.settings.operator_uuid, None);
         assert_eq!(loaded.settings.digest_seconds, 60);
+        assert_eq!(loaded.settings.labeler_sweep_seconds, 60);
         assert_eq!(loaded.endpoint.base_path, "/v1");
+    }
+
+    #[test]
+    fn operator_uuid_is_canonicalised_and_bad_values_are_refused() {
+        let loaded = Settings::parse(
+            r#"{"worker_token":"abc","operator_uuid":"00000000-0000-4000-8000-00000000000A"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            loaded.settings.operator_uuid.as_deref(),
+            Some("00000000-0000-4000-8000-00000000000a")
+        );
+        for bad in [
+            "0000000000004000800000000000000a",
+            "not-a-uuid",
+            "{00000000-0000-4000-8000-000000000000}",
+        ] {
+            let text = format!(r#"{{"worker_token":"abc","operator_uuid":"{bad}"}}"#);
+            assert!(Settings::parse(&text).is_err(), "{bad}");
+        }
     }
 
     #[test]

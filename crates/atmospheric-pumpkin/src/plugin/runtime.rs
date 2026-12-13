@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use pumpkin_plugin_api::Server;
 use pumpkin_plugin_api::command::CommandSender;
 use pumpkin_plugin_api::text::TextComponent;
+use pumpkin_plugin_api::{Player, uuid};
 
 use crate::bridge::Bridge;
 use crate::config::settings::{ChatMirror, Loaded};
@@ -70,8 +71,13 @@ pub fn runtime() -> &'static Runtime {
 pub struct Runtime {
     bridge: Option<Bridge>,
     chat_mirror: ChatMirror,
+    operator_uuid: Option<String>,
     gate_required: bool,
     gate_enabled: Mutex<bool>,
+    gate_sweep_seconds: Mutex<u64>,
+    last_gate_sweep: Mutex<Instant>,
+    labeler_sweep_seconds: u64,
+    last_labeler_sweep: Mutex<Instant>,
     response_timeout: Duration,
     digest_seconds: u64,
     digest: Mutex<Option<String>>,
@@ -91,10 +97,15 @@ impl Runtime {
             Config::Broken { gate_armed, .. } => Self {
                 bridge: None,
                 chat_mirror: ChatMirror::Off,
+                operator_uuid: None,
                 gate_required: *gate_armed,
                 // A broken file must refuse players immediately, before any
                 // worker state can be read and cached.
                 gate_enabled: Mutex::new(*gate_armed),
+                gate_sweep_seconds: Mutex::new(0),
+                last_gate_sweep: Mutex::new(Instant::now()),
+                labeler_sweep_seconds: 0,
+                last_labeler_sweep: Mutex::new(Instant::now()),
                 response_timeout: Duration::from_secs(5),
                 digest_seconds: 0,
                 digest: Mutex::new(None),
@@ -113,9 +124,14 @@ impl Runtime {
         Self {
             bridge: Bridge::new(loaded).ok(),
             chat_mirror: loaded.settings.chat_mirror,
+            operator_uuid: loaded.settings.operator_uuid.clone(),
             gate_required: loaded.settings.join_gate,
             // Fail closed until `/state` confirms the worker's gate is off.
             gate_enabled: Mutex::new(loaded.settings.join_gate),
+            gate_sweep_seconds: Mutex::new(0),
+            last_gate_sweep: Mutex::new(Instant::now()),
+            labeler_sweep_seconds: loaded.settings.labeler_sweep_seconds,
+            last_labeler_sweep: Mutex::new(Instant::now()),
             response_timeout: Duration::from_millis(loaded.settings.response_timeout_ms),
             digest_seconds: loaded.settings.digest_seconds,
             digest: Mutex::new(None),
@@ -159,6 +175,70 @@ impl Runtime {
 
     pub fn set_gate_enabled(&self, enabled: bool) {
         *self.gate_enabled.lock().expect("gate lock") = enabled;
+    }
+
+    pub fn set_gate_sweep_seconds(&self, seconds: u64) {
+        *self.gate_sweep_seconds.lock().expect("gate sweep lock") = seconds;
+    }
+
+    /// Every write through the worker's one account needs the operator
+    /// permission **and** the configured UUID. Without a UUID, no player can
+    /// publish through that account, whatever their permission level.
+    pub async fn is_operator_player(&self, player: &Player) -> bool {
+        let permitted = player.has_permission(metadata::NODE_POST.to_string()).await;
+        operator_write_allowed(
+            self.operator_uuid.as_deref(),
+            &uuid::to_string(player.get_id()),
+            permitted,
+        )
+    }
+
+    /// A command sent by a player is checked against that player's UUID; the
+    /// console has no player identity and keeps its existing operator access.
+    pub async fn may_write_as_operator(&self, sender: &CommandSender, _server: &Server) -> bool {
+        if !sender.has_permission(metadata::NODE_POST.to_string()).await {
+            return false;
+        }
+        let Some(player) = sender.as_player() else {
+            return true;
+        };
+        let permitted = player.has_permission(metadata::NODE_POST.to_string()).await;
+        operator_write_allowed(
+            self.operator_uuid.as_deref(),
+            &uuid::to_string(player.get_id()),
+            permitted,
+        )
+    }
+
+    /// Which scheduler sweeps are due. Both clocks start at load, so a sweep
+    /// runs once per configured period rather than on every scheduler tick.
+    pub fn sweeps_due(&self) -> (bool, bool) {
+        let gate_seconds = *self.gate_sweep_seconds.lock().expect("gate sweep lock");
+        let gate = self.gate_enabled()
+            && gate_seconds > 0
+            && self
+                .last_gate_sweep
+                .lock()
+                .expect("gate sweep clock")
+                .elapsed()
+                >= Duration::from_secs(gate_seconds);
+        let labeler = self.labeler_sweep_seconds > 0
+            && self
+                .last_labeler_sweep
+                .lock()
+                .expect("labeler sweep clock")
+                .elapsed()
+                >= Duration::from_secs(self.labeler_sweep_seconds);
+        (gate, labeler)
+    }
+
+    pub fn mark_sweeps(&self, gate: bool, labeler: bool) {
+        if gate {
+            *self.last_gate_sweep.lock().expect("gate sweep clock") = Instant::now();
+        }
+        if labeler {
+            *self.last_labeler_sweep.lock().expect("labeler sweep clock") = Instant::now();
+        }
     }
 
     pub fn set_digest(&self, text: String) {
@@ -238,6 +318,8 @@ impl Runtime {
         self.gate_cache.lock().expect("gate cache").clear();
         self.gate_requests.lock().expect("gate requests").clear();
         *self.active.lock().expect("active lock") = None;
+        *self.last_gate_sweep.lock().expect("gate sweep clock") = Instant::now();
+        *self.last_labeler_sweep.lock().expect("labeler sweep clock") = Instant::now();
         true
     }
 
@@ -311,10 +393,10 @@ impl Runtime {
         *self.last_digest.lock().expect("digest lock") = Instant::now();
     }
 
-    /// True when the sender may use the worker's one account. Permission nodes
-    /// with `op(level 4)` defaults also match a level-four operator.
-    pub fn is_operator(&self, sender: &CommandSender, server: &Server) -> bool {
-        sender.has_permission(server, metadata::NODE_POST)
+    /// True when the sender may use the worker's one account. Kept as an alias
+    /// for callers that only have a `CommandSender`.
+    pub async fn is_operator(&self, sender: &CommandSender, server: &Server) -> bool {
+        self.may_write_as_operator(sender, server).await
     }
 }
 
@@ -334,10 +416,41 @@ pub fn tell_player(server: &Server, target: &str, text: impl AsRef<str>) {
 /// Send one line to every online player that may use operator commands. Used
 /// only for the notification digest; capability URLs and per-player results
 /// are never broadcast.
-pub fn tell_operators(server: &Server, text: impl AsRef<str>) {
+pub async fn tell_operators(server: &Server, text: impl AsRef<str>) {
     for player in server.get_all_players() {
-        if player.has_permission(metadata::NODE_DIGEST) {
+        if player
+            .has_permission(metadata::NODE_DIGEST.to_string())
+            .await
+        {
             player.show_actionbar(TextComponent::text(text.as_ref()));
         }
+    }
+}
+
+/// The single decision behind every player-originated write through the
+/// worker's one account. Both parts are required: a permission node alone is
+/// not enough, and a UUID alone cannot bypass a revoked permission.
+fn operator_write_allowed(operator_uuid: Option<&str>, player_uuid: &str, permitted: bool) -> bool {
+    permitted && operator_uuid == Some(player_uuid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::operator_write_allowed;
+
+    const OPERATOR: &str = "00000000-0000-4000-8000-000000000001";
+    const OTHER: &str = "00000000-0000-4000-8000-000000000002";
+
+    #[test]
+    fn only_the_configured_operator_may_write() {
+        assert!(operator_write_allowed(Some(OPERATOR), OPERATOR, true));
+        assert!(!operator_write_allowed(Some(OPERATOR), OPERATOR, false));
+        assert!(!operator_write_allowed(Some(OPERATOR), OTHER, true));
+    }
+
+    #[test]
+    fn no_operator_uuid_disables_every_player_write() {
+        assert!(!operator_write_allowed(None, OPERATOR, true));
+        assert!(!operator_write_allowed(None, OTHER, true));
     }
 }

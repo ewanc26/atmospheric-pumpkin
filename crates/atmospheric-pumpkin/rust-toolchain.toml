@@ -1,0 +1,12 @@
+# The plugin builds for wasm32-wasip3, which the repository-wide 1.95.0 pin
+# (rust-toolchain.toml) predates. Pumpkin 0.3.0 hosts only WASI 0.3, and
+# upstream builds its plugin fixtures on stable. This pins an explicit release
+# (the one used for the 0.3.0 validation) so the artifact checksum recorded in
+# pumpkin-compatibility.json can be reproduced. Bump it deliberately, with the
+# checksum.
+# Other crates keep the repository pin.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
+targets = ["wasm32-wasip3"]

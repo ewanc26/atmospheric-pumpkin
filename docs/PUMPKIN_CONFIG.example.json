@@ -2,8 +2,10 @@
   "worker_url": "http://127.0.0.1:8788/command",
   "worker_token": "replace-with-the-bridge-token",
   "join_gate": false,
+  "operator_uuid": null,
   "chat_mirror": "off",
   "digest_seconds": 0,
+  "labeler_sweep_seconds": 60,
   "connect_timeout_ms": 1000,
   "response_timeout_ms": 5000
 }

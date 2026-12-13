@@ -5,11 +5,34 @@
 //! matching event later. This keeps the sequential WASM store free of network
 //! waits, including when the bridge is slow or hung.
 
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::bridge::{command1, command2, event_kind, field, field_str, field_u64, unit_command};
 
 use super::metadata;
+
+/// One online player in an M42 gate sweep. The wire shape is the worker's
+/// `SweepPlayer`; keeping a local copy avoids an AT Protocol dependency in the
+/// WASM component.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SweepPlayer {
+    pub player_uuid: String,
+    pub player_name: String,
+}
+
+/// One online player in an M61/M62 labeler sweep. Only the resulting labels
+/// leave the worker; these vanilla statistics stay inside the loopback link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LabelerPlayer {
+    pub player_uuid: String,
+    pub player_name: String,
+    pub admin: bool,
+    pub play_time_ticks: u64,
+    pub mob_kills: u64,
+    pub deaths: u64,
+    pub dragon_kills: u64,
+}
 
 /// One deferred unit of work for the scheduler.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +63,24 @@ pub enum Request {
         player_uuid: String,
         player_name: String,
     },
+    // --- Stage-3 server-side hooks. All are fire-and-forget: the worker emits
+    // its own events (profile, kicks) or silently honours its own config flags
+    // (death and achievement posts), so no command result is correlated here.
+    CheckPlayerProfile {
+        player_uuid: String,
+        player_name: String,
+    },
+    JoinGateSweep {
+        players: Vec<SweepPlayer>,
+    },
+    LabelerPlayerLeft {
+        player_uuid: String,
+    },
+    LabelerSweep {
+        players: Vec<LabelerPlayer>,
+    },
+    PostDeathMessage(String),
+    PostAchievement(String),
     // --- Fabric companion commands. Each one is bound to the requesting
     // player's canonical UUID; the worker re-checks the identity link before
     // any write and never sends a capability URL back on the shared stream.
@@ -136,6 +177,30 @@ impl Request {
                 }
             })
             .to_string(),
+            Self::CheckPlayerProfile {
+                player_uuid,
+                player_name,
+            } => serde_json::json!({
+                "CheckPlayerProfile": {
+                    "player_uuid": player_uuid,
+                    "player_name": player_name,
+                }
+            })
+            .to_string(),
+            Self::JoinGateSweep { players } => serde_json::json!({
+                "JoinGateSweep": { "players": players }
+            })
+            .to_string(),
+            Self::LabelerPlayerLeft { player_uuid } => serde_json::json!({
+                "LabelerPlayerLeft": { "player_uuid": player_uuid }
+            })
+            .to_string(),
+            Self::LabelerSweep { players } => serde_json::json!({
+                "LabelerSweep": { "players": players }
+            })
+            .to_string(),
+            Self::PostDeathMessage(text) => command1("PostDeathMessage", "text", text),
+            Self::PostAchievement(text) => command1("PostAchievement", "text", text),
             Self::PlayerSessionStart {
                 request_id,
                 player_uuid,
@@ -266,6 +331,12 @@ impl Request {
             | Self::ColibriReconnect
             | Self::ColibriStop => Some("Colibri"),
             Self::JoinGateCheck { .. } => Some("JoinGateDecision"),
+            Self::CheckPlayerProfile { .. }
+            | Self::JoinGateSweep { .. }
+            | Self::LabelerPlayerLeft { .. }
+            | Self::LabelerSweep { .. }
+            | Self::PostDeathMessage(_)
+            | Self::PostAchievement(_) => None,
             Self::PlayerSessionStart { .. } => Some("PlayerSessionReady"),
             Self::PlayerSessionStatus { .. } => Some("PlayerSessionStatus"),
             Self::PlayerSessionLogout { .. } => Some("PlayerStatus"),
@@ -519,6 +590,12 @@ impl Request {
             Self::JoinGateCheck { .. } => field_str(event, "JoinGateDecision", "message")
                 .unwrap_or_default()
                 .to_string(),
+            Self::CheckPlayerProfile { .. }
+            | Self::JoinGateSweep { .. }
+            | Self::LabelerPlayerLeft { .. }
+            | Self::LabelerSweep { .. }
+            | Self::PostDeathMessage(_)
+            | Self::PostAchievement(_) => String::new(),
             Self::PlayerSessionStart { .. } => "ATProto login requested.".into(),
             Self::PlayerSessionStatus { .. } => {
                 let state = field(event, "PlayerSessionStatus", "state").unwrap_or(&Value::Null);
@@ -561,6 +638,9 @@ impl Request {
             self,
             Self::Post(_)
                 | Self::Chat(_)
+                | Self::PostChatAuto(_)
+                | Self::PostDeathMessage(_)
+                | Self::PostAchievement(_)
                 | Self::Login
                 | Self::Logout
                 | Self::Notifications
@@ -704,6 +784,109 @@ mod tests {
             let expected: Value = serde_json::from_str(&expected).unwrap();
             assert_eq!(wire, expected, "{wire}");
         }
+    }
+
+    #[test]
+    fn stage3_commands_match_the_worker_enums() {
+        let uuid = "00000000-0000-4000-8000-000000000001";
+        let players = vec![SweepPlayer {
+            player_uuid: uuid.into(),
+            player_name: "Alex".into(),
+        }];
+        let labels = vec![LabelerPlayer {
+            player_uuid: uuid.into(),
+            player_name: "Alex".into(),
+            admin: true,
+            play_time_ticks: 72000000,
+            mob_kills: 1000,
+            deaths: 100,
+            dragon_kills: 1,
+        }];
+        let cases = [
+            (
+                Request::CheckPlayerProfile {
+                    player_uuid: uuid.into(),
+                    player_name: "Alex".into(),
+                }
+                .command(),
+                serde_json::to_string(&atmospheric::Command::CheckPlayerProfile {
+                    player_uuid: uuid.into(),
+                    player_name: "Alex".into(),
+                })
+                .unwrap(),
+            ),
+            (
+                Request::JoinGateSweep {
+                    players: players.clone(),
+                }
+                .command(),
+                serde_json::to_string(&atmospheric::Command::JoinGateSweep {
+                    players: vec![atmospheric::SweepPlayer {
+                        player_uuid: uuid.into(),
+                        player_name: "Alex".into(),
+                    }],
+                })
+                .unwrap(),
+            ),
+            (
+                Request::LabelerPlayerLeft {
+                    player_uuid: uuid.into(),
+                }
+                .command(),
+                serde_json::to_string(&atmospheric::Command::LabelerPlayerLeft {
+                    player_uuid: uuid.into(),
+                })
+                .unwrap(),
+            ),
+            (
+                Request::LabelerSweep {
+                    players: labels.clone(),
+                }
+                .command(),
+                serde_json::to_string(&atmospheric::Command::LabelerSweep {
+                    players: vec![atmospheric::LabelerPlayer {
+                        player_uuid: uuid.into(),
+                        player_name: "Alex".into(),
+                        admin: true,
+                        play_time_ticks: 72000000,
+                        mob_kills: 1000,
+                        deaths: 100,
+                        dragon_kills: 1,
+                    }],
+                })
+                .unwrap(),
+            ),
+            (
+                Request::PostDeathMessage("Alex fell".into()).command(),
+                serde_json::to_string(&atmospheric::Command::PostDeathMessage {
+                    text: "Alex fell".into(),
+                })
+                .unwrap(),
+            ),
+            (
+                Request::PostAchievement("Alex earned it".into()).command(),
+                serde_json::to_string(&atmospheric::Command::PostAchievement {
+                    text: "Alex earned it".into(),
+                })
+                .unwrap(),
+            ),
+        ];
+        for (wire, expected) in cases {
+            let wire: Value = serde_json::from_str(&wire).unwrap();
+            let expected: Value = serde_json::from_str(&expected).unwrap();
+            assert_eq!(wire, expected, "{wire}");
+        }
+        assert!(
+            Request::CheckPlayerProfile {
+                player_uuid: uuid.into(),
+                player_name: "Alex".into(),
+            }
+            .expects()
+            .is_none()
+        );
+        assert!(Request::PostDeathMessage("x".into()).is_write());
+        assert!(Request::PostAchievement("x".into()).is_write());
+        assert!(Request::PostChatAuto("x".into()).is_write());
     }
 
     #[test]

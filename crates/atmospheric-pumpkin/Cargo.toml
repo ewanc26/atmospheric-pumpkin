@@ -12,16 +12,17 @@ publish = false
 # A plain rlib, so workspace host builds, clippy and the unit tests link
 # natively (pumpkin-plugin-api's wasm-only exports cannot link into a native
 # cdylib). The component Pumpkin loads is the same crate built as a cdylib for
-# wasm32-wasip2 by scripts/build-pumpkin.sh:
-#   cargo rustc -p atmospheric-pumpkin --release --target wasm32-wasip2 --crate-type cdylib
+# wasm32-wasip3 by scripts/build-pumpkin.sh:
+#   cargo rustc -p atmospheric-pumpkin --release --target wasm32-wasip3 --crate-type cdylib
 crate-type = ["rlib"]
 
 [dependencies]
-# Pinned to the upstream commit for tag 0.2.2+26.3-26.60 (WIT package
-# pumpkin:plugin@0.2.0). This is a deliberate exception to the crates.io-only
-# rule in docs/PUMPKIN_PORT.md: no published crate carries this WIT version.
-# The rev is an immutable commit, and Cargo.lock records it. See docs/PUMPKIN_PORT.md before bumping.
-pumpkin-plugin-api = { git = "https://github.com/Pumpkin-MC/Pumpkin", rev = "eda69440e6369c5f8a05c3f69fc809c40dab93a6" }
+# Pinned to the upstream commit for tag 0.3.0+26.4-26.70 (WIT package
+# pumpkin:plugin@0.2.0, async v0.2 ABI). This is a deliberate exception to the
+# crates.io-only rule in docs/PUMPKIN_PORT.md: no published crate carries this
+# WIT version. The rev is an immutable commit, and Cargo.lock records it. See
+# docs/PUMPKIN_PORT.md before bumping.
+pumpkin-plugin-api = { git = "https://github.com/Pumpkin-MC/Pumpkin", rev = "6f6321a824462476d958f854b29c11bf005e6993" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

@@ -21,15 +21,22 @@ pub const DEFAULT_CAPACITY: usize = 4096;
 
 /// One buffered event: its sequence number and its stdio-format JSON, kept
 /// as the exact string serde wrote so it is re-emitted byte-for-byte.
+/// `request_id` is the bridge-layer correlation id of the command that was
+/// active when this event was recorded; it is `None` for unsolicited events
+/// that arrived with no active command correlation.
 #[derive(Debug, Clone, Serialize)]
 pub struct Entry {
     pub seq: u64,
     pub event: Box<RawValue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
 }
 
 impl PartialEq for Entry {
     fn eq(&self, other: &Self) -> bool {
-        self.seq == other.seq && self.event.get() == other.event.get()
+        self.seq == other.seq
+            && self.event.get() == other.event.get()
+            && self.request_id == other.request_id
     }
 }
 
@@ -103,6 +110,11 @@ impl Journal {
     /// Append one event in its stdio wire format and wake waiting readers.
     /// Returns the event's sequence number.
     pub fn push<T: Serialize>(&self, event: &T) -> u64 {
+        self.push_with_request_id(event, None)
+    }
+
+    /// Append one event and attach an optional bridge request id.
+    pub fn push_with_request_id<T: Serialize>(&self, event: &T, request_id: Option<String>) -> u64 {
         let event = serde_json::to_string(event).unwrap_or_else(|error| {
             serde_json::json!({ "Failed": { "message": format!("unserializable event: {error}") } })
                 .to_string()
@@ -128,7 +140,11 @@ impl Journal {
             if ring.entries.len() == ring.capacity {
                 ring.entries.pop_front();
             }
-            ring.entries.push_back(Entry { seq, event });
+            ring.entries.push_back(Entry {
+                seq,
+                event,
+                request_id,
+            });
             seq
         };
         self.signal.send_modify(|signal| signal.latest = seq);
@@ -243,6 +259,7 @@ mod tests {
         assert_eq!(all.next, 3);
         assert_eq!(all.missed, 0);
         assert!(!all.reset);
+        assert!(all.events.iter().all(|e| e.request_id.is_none()));
 
         // Reading again returns the same entries: nothing was consumed.
         assert_eq!(journal.read(0, 100), all);
@@ -254,6 +271,21 @@ mod tests {
         let none = journal.read(3, 100);
         assert!(none.events.is_empty());
         assert_eq!(none.next, 3);
+    }
+
+    #[test]
+    fn request_id_attaches_to_pushed_events() {
+        let journal = Journal::new(8);
+        journal.push(&json!({"Session":"LoggedOut"}));
+        journal.push_with_request_id(&json!({"Status":"ok"}), Some("bridge-1".into()));
+        journal.push_with_request_id(&json!({"Posted":{"uri":"at://x"}}), Some("bridge-1".into()));
+        journal.push(&json!({"Notifications":{"items":[]}}));
+
+        let page = journal.read(0, 10);
+        assert_eq!(page.events[0].request_id, None);
+        assert_eq!(page.events[1].request_id.as_deref(), Some("bridge-1"));
+        assert_eq!(page.events[2].request_id.as_deref(), Some("bridge-1"));
+        assert_eq!(page.events[3].request_id, None);
     }
 
     #[test]

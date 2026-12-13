@@ -39,7 +39,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             archive: zip
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Rust toolchain (pinned by rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
@@ -69,7 +69,7 @@ jobs:
     name: Pumpkin integration
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Rust toolchain (pinned by rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
@@ -97,7 +97,7 @@ jobs:
           mkdir -p dist
           cp target/release/atmospheric-bridge \
             "dist/atmospheric-bridge-${GITHUB_REF_NAME}-linux-x86_64"
-          cp crates/atmospheric-pumpkin/target/wasm32-wasip2/release/atmospheric_pumpkin.wasm \
+          cp crates/atmospheric-pumpkin/target/wasm32-wasip3/release/atmospheric_pumpkin.wasm \
             "dist/atmospheric-${GITHUB_REF_NAME}.wasm"
           cp docs/PUMPKIN_PORT.md "dist/PUMPKIN_PORT-${GITHUB_REF_NAME}.md"
           cp docs/PUMPKIN_CONFIG.example.json \
@@ -120,7 +120,7 @@ jobs:
     needs: [worker, pumpkin]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check the tag matches the manifest version
         run: |
