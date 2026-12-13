@@ -18,7 +18,7 @@ use crate::config::settings::ChatMirror;
 
 use super::{companion, runtime, tasks, work::Request};
 
-const GATE_OFFLINE: &str = "Atmospheric is verifying join permissions; please reconnect shortly.";
+const GATE_OFFLINE: &str = "Atmospheric is checking your join permission. Reconnect in a few seconds; repeated refusals mean this account is not allowed on this server.";
 const GATE_DENIED: &str = "You are not permitted on this server.";
 
 /// Register the gate and the notice/mirror hooks.

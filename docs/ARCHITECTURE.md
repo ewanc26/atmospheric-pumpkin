@@ -438,7 +438,7 @@ the Pumpkin component registers no tick handler and never waits on the worker
 inside a game callback. Commands, chat and join events only enqueue work;
 scheduler tasks perform the bounded socket calls, poll events with `wait_ms=0`,
 and deliver results. The pre-login gate refuses first contact with
-“verifying, reconnect shortly”, caches the worker's verdict by UUID and
+“checking your join permission … reconnect in a few seconds”, caches the worker's verdict by UUID and
 request id, and allows or denies on reconnect. Gate denial text is redacted
 plugin-side before it is cached. A new bridge `instance` clears cached
 decisions; plugin hot reload issues fresh ids. Capability URLs go only to the
