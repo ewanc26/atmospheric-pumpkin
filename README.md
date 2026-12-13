@@ -27,7 +27,7 @@ A separate **Pumpkin server integration plus optional Fabric 26.4 client compani
 
 Shipped in v0.13.0: Ledger of Decisions — an experimental, default-off signed moderation ledger in the optional identity sidecar that records salted subject identifiers, signed reversals and expiries, and publicly verifiable decisions (#199), on top of v0.12.0's Continuity Watchman — an experimental, default-off DID continuity observer in the optional identity sidecar that tails the PLC export stream and re-resolves watched DIDs for PDS migrations, handle changes and key rotations (#190), on top of v0.11.0's Operator's Warrant — experimental DID-authenticated, short-lived scoped admin grants for the optional identity sidecar with signed audit receipts (#189), then v0.10.0's verified handle plaques — cryptographic handle verification from a fresh signed commit (#185), then v0.9.0's cosmetic Warrants — signed ranks from pinned issuer records (#192), v0.8.0's Counting Stones — in-game polls with signed Merkle-root tallies and private voter receipts (#193), v0.7.0's configurable Bluesky/Spark/Grain image posts (#183), v0.6.0's achievement announcements and automatic F2 screenshot posting (#181/#182), v0.5.0's automatic player-data sync, liveness-checked server cards and current-major crypto dependencies with unchanged wire formats, itself everything in v0.4.0 — itself everything in v0.3.1 (OAuth and app-password login, text and screenshot posts, notifications, atpcraft-compatible chat, signed snapshots and skins, a server profile, record/label/presence/chat/profile reads, social-graph reads and writes, reply/like/repost, a separate server account, the Colibri bridge, the server-side identity service with in-game and browser linking, and the online whitelist sweep) plus generic record browsing, linked-player names, hosted lexicons, proactive token refresh and automatic server-profile publish, a list-member cache, configurable OAuth scope, grants and browser-link lifetime, a complete labeler, player-data aspect capture and RPG item discovery, browser skin upload, and profile editing with avatar and banner uploads (M23–M66).
 
-Not yet: a live-world playtest of the Pumpkin build (the isolated staging gates have passed); full core-NBT restore, which stays server-side; in-game skin application, which is a safe no-op on Minecraft 26.3 ([#113](https://github.com/ewanc26/atmospheric-pumpkin/issues/113)). The separate server account (M25), the Colibri bridge (M26–M34), the shared UUID-to-DID map (M35–M42), the labeler (M56–M62) and the profile/identity services (M63–M66) are the foundations those milestones build on.
+Not yet: a live-world playtest of the Pumpkin build (the isolated staging gates have passed); full core-NBT restore, which stays server-side; in-game skin application, which is disabled on Minecraft 26.4 pending an in-game port of the texture API ([#113](https://github.com/ewanc26/atmospheric-pumpkin/issues/113)). The separate server account (M25), the Colibri bridge (M26–M34), the shared UUID-to-DID map (M35–M42), the labeler (M56–M62) and the profile/identity services (M63–M66) are the foundations those milestones build on.
 
 ## Features
 
@@ -61,7 +61,7 @@ Not yet: a live-world playtest of the Pumpkin build (the isolated staging gates 
 | | |
 | --- | --- |
 | Rust | 1.95+ (pinned by `rust-toolchain.toml`); the Pumpkin plugin builds on Rust 1.100.1 for `wasm32-wasip3` (pinned by `crates/atmospheric-pumpkin/rust-toolchain.toml`) |
-| Game | Minecraft: Java Edition 26.3 through the official launcher |
+| Game | Minecraft: Java Edition 26.4 through the official launcher |
 | Account | An AT Protocol account on the configured PDS, such as Bluesky (OAuth, or an app password as the fallback) |
 | OS | Linux for native staging; the worker is released for Linux x86_64, macOS arm64 and Windows x86_64 |
 | Docker | Optional, for the server-side identity service and its end-to-end test |
@@ -184,7 +184,7 @@ All commands are under `/atp` (alias `/atmospheric`):
 | `client_name` | `atmospheric-horizon` | Fallback `name` for the server profile when `server_name` is blank |
 | `server_name`, `server_description`, `server_address`, `server_website`, `server_contact` | empty | Server-profile identity; blank omits the field, and `server_name` falls back to `client_name` |
 | `server_capabilities` | empty | Optional override; empty derives `join-gate` when armed, `skin-sync` and `labeler` when enabled |
-| `game_version` | `26.3` | `minecraftVersion` in the server profile |
+| `game_version` | `26.4` | `minecraftVersion` in the server profile |
 | `trusted_server_keys` | `[]` | `{key_id, public_key}` endorsements accepted on reads |
 | `warrant_issuers` | `[]` | Pinned cosmetic-rank issuers (#192): `{did, collection, public_key}` (Ed25519 SPKI base64). A signed warrant is shown only when its DID, collection and key all match an entry here; empty trusts nobody |
 | `colibri_bridge_enabled` | `false` | Arm the bridge after server-account login |
