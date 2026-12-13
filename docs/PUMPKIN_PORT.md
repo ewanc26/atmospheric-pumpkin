@@ -401,7 +401,7 @@ Validation on this branch:
 - Transport on WASI 0.3: a `wasm32-wasip3` `TcpStream` client, run under a wasmtime 51 host with the p3 linker and the pumpkin loopback policy, connects, writes and reads over loopback [build-validated, scratch host outside the repository].
 - Live load: the Pumpkin 0.3.0 server built from the upstream tag loaded the plugin with the four requested permissions and no panics, traps or errors. The plugin then noticed a restart of the bridge and logged `atmospheric worker restarted`, which shows it polls the loopback bridge over the WASI 0.3 socket [validated on a scratch world, outside the repository]. The scratch server had telemetry and permission prompts disabled.
 
-Not yet validated: in-world behaviour on 0.3.0 (joins, the gate, chat, commands), and the 26.3 server install, which was not modified. Its running state and installed plugin were not re-verified.
+Validated on a scratch 0.3.0 server (outside the repository, offline auth, loopback only): a 26.4 client joined, a linked and listed account was allowed through the gate, an unlinked one was refused, and chat reached the server. Not validated: commands, the atproto AppView (a loopback stand-in served list membership), and real Mojang-authenticated play. The 26.3 install was not modified.
 
 ### B: Pumpkin plugin
 
