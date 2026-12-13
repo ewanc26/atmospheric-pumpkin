@@ -115,6 +115,17 @@ pub async fn register(context: &Context) {
     context
         .register_command(command, metadata::NODE_COMMAND.to_string())
         .await;
+
+    // atpcraft's /bluesky and /b start the player's own Bluesky sign-in. The
+    // identity service's browser link does that and keeps the session (M70).
+    let bluesky = Command::new(
+        &["bluesky".to_string(), "b".to_string()],
+        "Sign in to Bluesky in the browser",
+    )
+    .execute(Atp::new(Action::Link));
+    context
+        .register_command(bluesky, metadata::NODE_COMMAND.to_string())
+        .await;
 }
 
 impl CommandHandler for Atp {
@@ -178,7 +189,7 @@ fn build_request(
         Action::Notifications => Request::Notifications,
         Action::Link => {
             let Some(player) = sender.as_player() else {
-                return Err("Run /atp link in chat, not from the console.".into());
+                return Err("Run this command in chat, not from the console.".into());
             };
             Request::Link {
                 player_uuid: uuid::to_string(player.get_id()),
