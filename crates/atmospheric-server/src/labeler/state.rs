@@ -11,6 +11,11 @@ pub(super) struct ActiveLabels {
 }
 
 impl ActiveLabels {
+    /// The number of active labels across every subject.
+    pub(super) fn count(&self) -> usize {
+        self.subjects.values().map(BTreeMap::len).sum()
+    }
+
     pub(super) fn rebuild(entries: &[LogEntry], now: u64) -> Self {
         let mut state = Self::default();
         for entry in entries {

@@ -1,7 +1,9 @@
 use super::AppState;
 use crate::{
     error::ApiError,
-    labeler::{EmitLabel, Labeler, LabelerError, LogEntry, Query, error_frame, labels_frame},
+    labeler::{
+        EmitLabel, Labeler, LabelerCounts, LabelerError, LogEntry, Query, error_frame, labels_frame,
+    },
     model::{EmitLabelInput, unix_now},
     operator::GrantScope,
 };
@@ -192,4 +194,27 @@ fn xrpc_error(status: StatusCode, error: &'static str, message: impl Into<String
         })),
     )
         .into_response()
+}
+
+/// `GET /v1/labeler/status`: the labeler's counts for `/atpcraft labeler status`.
+/// Needs the `labeler_read` scope, or the master admin token.
+pub(super) async fn labeler_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    state
+        .authorize_admin(&headers, GrantScope::LabelerRead, "labeler_status", "")
+        .await?;
+    let labeler = state.labeler.as_ref().ok_or(ApiError::LabelerDisabled)?;
+    let LabelerCounts {
+        labels_emitted,
+        active_labels,
+        subscribers,
+    } = labeler.counts().await;
+    Ok(Json(serde_json::json!({
+        "did": labeler.did(),
+        "labels_emitted": labels_emitted,
+        "active_labels": active_labels,
+        "subscribers": subscribers,
+    })))
 }

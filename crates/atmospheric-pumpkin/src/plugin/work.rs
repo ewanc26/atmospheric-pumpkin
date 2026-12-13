@@ -79,6 +79,10 @@ pub enum Request {
         player_uuid: String,
         player_name: String,
     },
+    /// `/atpcraft labeler status`: the labeler's counts, answered to this player.
+    LabelerStatus {
+        player_uuid: String,
+    },
     /// `/atpcraft name` set or reset: `field` is `display`, `profile` or `all`;
     /// `name` is `None` for a reset.
     NameOverride {
@@ -173,6 +177,12 @@ impl Request {
                     .to_string()
             }
             Self::Notifications => unit_command("RefreshNotifications"),
+            Self::LabelerStatus { player_uuid } => serde_json::json!({
+                "LabelerStatus": {
+                    "player_uuid": player_uuid,
+                }
+            })
+            .to_string(),
             Self::BlueskyStatus {
                 player_uuid,
                 player_name,
@@ -395,6 +405,7 @@ impl Request {
             Self::Profile(_) => Some("Profile"),
             Self::Post(_) | Self::Chat(_) => Some("Posted"),
             Self::Link { .. } => Some("BrowserLink"),
+            Self::LabelerStatus { .. } => Some("LabelerStatus"),
             Self::BlueskyStatus { .. } => Some("BlueskyStatus"),
             Self::SkinUpload { .. } => Some("SkinUploadLink"),
             Self::ColibriStatus
@@ -440,7 +451,8 @@ impl Request {
         match self {
             Self::Link { player_uuid, .. }
             | Self::SkinUpload { player_uuid, .. }
-            | Self::BlueskyStatus { player_uuid, .. } => {
+            | Self::BlueskyStatus { player_uuid, .. }
+            | Self::LabelerStatus { player_uuid, .. } => {
                 field_str(event, expected, "player_uuid") == Some(player_uuid.as_str())
             }
             Self::NameOverride { player_uuid, .. } | Self::NameInfo { player_uuid, .. } => {
@@ -652,6 +664,7 @@ impl Request {
                 field_str(event, "Posted", "uri").unwrap_or("ok")
             ),
             Self::BlueskyStatus { .. } => bluesky_status_text(event),
+            Self::LabelerStatus { .. } => labeler_status_text(event),
             Self::Link { .. } => format!(
                 "Link your ATProto account: {}",
                 field_str(event, "BrowserLink", "url").unwrap_or_default()
@@ -742,6 +755,9 @@ impl Request {
         if matches!(self, Self::NameOverride { .. } | Self::NameInfo { .. }) {
             return Some(metadata::NODE_NAME_ADMIN);
         }
+        if matches!(self, Self::LabelerStatus { .. }) {
+            return Some(metadata::NODE_LABELER_ADMIN);
+        }
         if matches!(self, Self::Notifications | Self::Refresh) {
             Some(metadata::NODE_NOTIFICATIONS)
         } else if self.is_write() {
@@ -819,6 +835,26 @@ fn bluesky_status_text(event: &Value) -> String {
     }
     lines.push("§b§l══════════════════".to_string());
     lines.join("\n")
+}
+
+/// `/atpcraft labeler status` as atpcraft lays it out, minus the preset and
+/// active-player lines, which this labeler does not track.
+fn labeler_status_text(event: &Value) -> String {
+    let did = field_str(event, "LabelerStatus", "did").unwrap_or_default();
+    let count = |key: &str| {
+        field(event, "LabelerStatus", key)
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    };
+    [
+        "§b§l=== Labeler Status ===".to_string(),
+        "§aLabeler service: Enabled".to_string(),
+        format!("§7Labeler DID: §b{did}"),
+        format!("§7Total labels emitted: §b{}", count("labels_emitted")),
+        format!("§7Total active labels: §b{}", count("active_labels")),
+        format!("§7Live subscribers: §b{}", count("subscribers")),
+    ]
+    .join("\n")
 }
 
 fn value_text(value: Option<&Value>) -> Option<String> {
@@ -1292,6 +1328,31 @@ mod tests {
         );
         let failed = json!({"BlueskyStatus":{"state":{"Failed":{"message":"boom"}}}});
         assert!(request.format(&failed).contains("§7Session: §cboom"));
+    }
+
+    #[test]
+    fn labeler_status_is_correlated_and_lists_the_counts() {
+        let uuid = "00000000-0000-4000-8000-000000000001";
+        let request = Request::LabelerStatus {
+            player_uuid: uuid.into(),
+        };
+        let wire: Value = serde_json::from_str(&request.command()).unwrap();
+        assert_eq!(
+            wire,
+            serde_json::to_value(atmospheric::Command::LabelerStatus {
+                player_uuid: uuid.into(),
+            })
+            .unwrap()
+        );
+        assert_eq!(request.expects(), Some("LabelerStatus"));
+        assert_eq!(request.permission(), Some(metadata::NODE_LABELER_ADMIN));
+        assert!(request.matches(&json!({"LabelerStatus":{"player_uuid":uuid}})));
+        assert!(!request.matches(&json!({"LabelerStatus":{"player_uuid":"other"}})));
+        let event = json!({"LabelerStatus":{"did":"did:plc:labeler","labels_emitted":4,"active_labels":2,"subscribers":1}});
+        assert_eq!(
+            request.format(&event),
+            "§b§l=== Labeler Status ===\n§aLabeler service: Enabled\n§7Labeler DID: §bdid:plc:labeler\n§7Total labels emitted: §b4\n§7Total active labels: §b2\n§7Live subscribers: §b1"
+        );
     }
 
     #[test]

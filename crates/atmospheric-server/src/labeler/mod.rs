@@ -23,6 +23,6 @@ mod time;
 pub use label::{Label, SignedLabel};
 pub use log::LogEntry;
 pub use query::Query;
-pub use service::{EmitLabel, Labeler, LabelerError, QueryResult};
+pub use service::{EmitLabel, Labeler, LabelerCounts, LabelerError, QueryResult};
 pub use signer::{LabelError, LabelSigner};
 pub(crate) use stream::{error_frame, labels_frame};
