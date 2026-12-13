@@ -32,7 +32,8 @@ Source reference: `atpcraft` at `5bda5b6` (Minecraft 26.1.2 Fabric mod). Command
 | --- | --- | --- | --- |
 | `/atpcraft serveraccount login\|status` | Server account login and status | Not in the Pumpkin build; the server account is managed by the worker, not by in-game commands | Missing |
 | `/atpcraft colibri status\|reconnect` | Colibri bridge status and reconnect | `/atp colibri status\|start\|reconnect\|stop` (no `send`) | Partial |
-| `/atpcraft labeler status\|enable\|disable\|reload\|stats` | Labeler control | Labeler lives in the identity sidecar; no in-game equivalent for these | Missing |
+| `/atpcraft labeler status` | Labeler status and counts | `/atpcraft labeler status` shows the DID, labels emitted, labels active and live subscribers (no preset or active-player lines) | Partial |
+| `/atpcraft labeler enable\|disable\|reload\|stats` | Labeler control | Not built; `status` covers the counts | Missing |
 | `/atpcraft labeler did-info\|link-account\|request-plc-token\|submit-plc-update\|plc-status` | PLC and account linking for the labeler | Sidecar only (M60), not in game | Missing |
 | `/atpcraft labeler publish-declaration` | Publishes the labeler declaration | Sidecar only (M59), not in game | Missing |
 | `/atpcraft labeler label add\|remove\|list` | Manages labels in game | Sidecar admin route only (M61/M62), not in game | Missing |
