@@ -12,7 +12,7 @@ description = "AT Protocol client logic for the atmospheric Pumpkin integration 
 # the reqwest-backed XRPC client. The `bluesky` feature is required:
 # app.bsky.feed.post and app.bsky.notification.listNotifications are app.bsky
 # lexicons, so com.atproto alone does not cover posting.
-atrium-api = { version = "0.26", features = ["agent", "bluesky"] }
+atrium-api = { version = "0.27", features = ["agent", "bluesky"] }
 atrium-xrpc-client = { version = "0.5", default-features = false, features = ["reqwest"] }
 # Named directly for the `Store` trait behind the custom OAuth session store
 # and the `http` types behind the custom DPoP XRPC client.
